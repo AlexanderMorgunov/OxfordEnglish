@@ -243,13 +243,22 @@ it('does not promise a saved checkpoint after handshake and confirms leaving the
   expect(
     screen.queryByText('A checkpoint is saved on this device.')
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Catalogue' }));
+  const exit = () => bridge.handle({
+    channel: 'dayenglish.game',
+    version: 1,
+    type: 'request',
+    launchId: crypto.randomUUID(),
+    requestId: crypto.randomUUID(),
+    method: 'navigation.exit',
+    payload: null,
+  }, new AbortController().signal);
+  await act(exit);
   expect(await screen.findByRole('dialog')).toHaveTextContent(
     'No checkpoint has been confirmed yet'
   );
   fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
   expect(screen.getByTitle('Люми и дорога огней')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Catalogue' }));
+  await act(exit);
   fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
   expect(await screen.findByText('Back in catalogue')).toBeInTheDocument();
 });

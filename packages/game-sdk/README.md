@@ -1,21 +1,28 @@
-# DayEnglish Game SDK 0.2
+# DayEnglish Game SDK 0.3
 
 ## Game-owned window controls
 
 When `context.capabilities` includes `view.window.v1`, render your own expand/collapse
 icon next to the game's controls. Start from `context.view?.expanded ?? false`.
-Call `platform.request('view.set', { expanded: true })` to fill the browser window,
+Call `platform.request('view.set', { expanded: true })` to expand the game,
 or `{ expanded: false }` to return to the embedded layout. Use the returned state
 and `view.changed` events (`event.expanded`) to update the icon. Handle request errors
 without changing the game session; hide this control on older hosts without the capability.
 
 The host resizes the existing iframe without reloading it. For requests sent on a
 user gesture, the web host can also enter browser fullscreen. If fullscreen is
-unavailable, the host fills the browser window. Authentication, AI and save dialogs
+unavailable, the host fills the browser window. The Android host hides the system
+status and navigation bars and restores them when the game surface is hidden.
+Authentication, AI and save dialogs
 remain available above the game. View changes must not resume a paused game:
 handle `paused`, `resumed`, `closed` and `view.changed` separately. No API deployment
 or backend permission is needed for window controls. Standalone games may use their
 own browser fullscreen control instead.
+
+When `context.capabilities` includes `navigation.exit.v1`, the game can offer a
+return to the DayEnglish catalogue. Call `platform.request('navigation.exit', null)`
+from that control. DayEnglish handles confirmation. The request does not change
+game state, and the game remains connected if the player chooses to stay.
 
 An engine-independent browser SDK. Phaser and Three.js call it from JavaScript;
 Godot can call the same API through JavaScriptBridge (no Godot adapter shipped).
