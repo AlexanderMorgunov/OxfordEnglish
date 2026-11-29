@@ -106,8 +106,8 @@ export function attachGameBridge({
           ...context,
           gameId: game.gameId,
           releaseId: game.releaseId,
-          capabilities: transport ? capabilities.filter((name) => name !== 'view.window.v1') : capabilities,
-          view: { expanded: Boolean(transport) },
+          capabilities,
+          view: { expanded: false },
         },
       });
       onReady();

@@ -49,7 +49,14 @@ export async function gameApi(
   return data;
 }
 export async function loadCatalog(signal?: AbortSignal) {
-  const data = await gameApi('/catalog', { signal });
+  if (!API_BASE) throw new GameFailure('unavailable');
+  const timeout = AbortSignal.timeout(15000);
+  const response = await fetch(`${API_BASE}/v1/games/catalog`, {
+    cache: 'no-store',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!response.ok) throw new GameFailure('unavailable');
+  const data: unknown = await response.json();
   return z
     .object({
       version: z.literal(1),

@@ -1,7 +1,6 @@
 package ru.dayenglish.app;
 
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,7 +14,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
@@ -39,11 +40,16 @@ public class GameRuntimePlugin extends Plugin {
     private static final String ORIGIN = "https://lumi.games.dayenglish.ru";
     private static final String GAME_ID = "lumi-road-of-lights";
     private static final int MAX_MESSAGE = 1024 * 1024;
+    private static final int GAME_SYSTEM_BARS = WindowInsetsCompat.Type.statusBars() |
+        WindowInsetsCompat.Type.navigationBars();
     private WebView game;
     private FrameLayout overlay;
     private String session;
     private boolean foreground = true;
     private boolean visible;
+    private boolean expanded;
+    private boolean systemBarsHidden;
+    private int previousBarsBehavior;
     private long messageWindow;
     private int messages;
     private OnBackPressedCallback back;
@@ -82,7 +88,6 @@ public class GameRuntimePlugin extends Plugin {
                 for (int size; (size = input.read(buffer)) != -1;) bytes.write(buffer, 0, size);
                 shell = new String(bytes.toByteArray(), StandardCharsets.UTF_8)
                     .replace("__ORIGIN__", JSONObject.quote(ORIGIN))
-                    .replace("__BACK__", JSONObject.quote("en".equals(call.getString("locale")) ? "Back to games" : "К играм"))
                     .replace("__ENTRY__", JSONObject.quote(entry))
                     .getBytes(StandardCharsets.UTF_8);
             } catch (IOException error) {
@@ -120,7 +125,7 @@ public class GameRuntimePlugin extends Plugin {
                         String kind = value.optString("kind");
                         if ("message".equals(kind) && value.optJSONObject("payload") != null)
                             emit(kind, value.getJSONObject("payload").toString());
-                        else if ("back".equals(kind) || "loaded".equals(kind)) emit(kind, null);
+                        else if ("loaded".equals(kind)) emit(kind, null);
                     } catch (JSONException ignored) {}
                 });
             String releasePrefix = entry.substring(0, entry.lastIndexOf('/') + 1);
@@ -197,6 +202,21 @@ public class GameRuntimePlugin extends Plugin {
         });
     }
 
+    @PluginMethod public void setExpanded(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            Boolean next = call.getBoolean("expanded");
+            if (!matches(call) || !visible || !foreground || next == null) {
+                call.reject("Game surface unavailable", "unavailable");
+                return;
+            }
+            expanded = next;
+            applySystemBars();
+            JSObject result = new JSObject();
+            result.put("expanded", expanded);
+            call.resolve(result);
+        });
+    }
+
     private boolean matches(PluginCall call) {
         return session != null && session.equals(call.getString("session")) && game != null;
     }
@@ -204,8 +224,25 @@ public class GameRuntimePlugin extends Plugin {
     private void applyVisibility() {
         if (overlay != null) overlay.setVisibility(visible && foreground ? View.VISIBLE : View.GONE);
         if (back != null) back.setEnabled(overlay != null);
+        applySystemBars();
         getBridge().getWebView().setImportantForAccessibility(
             overlay != null && visible && foreground ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    private void applySystemBars() {
+        boolean hide = overlay != null && visible && foreground && expanded;
+        if (hide == systemBarsHidden) return;
+        var window = getActivity().getWindow();
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
+        if (hide) {
+            previousBarsBehavior = bars.getSystemBarsBehavior();
+            bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(GAME_SYSTEM_BARS);
+        } else {
+            bars.show(GAME_SYSTEM_BARS);
+            bars.setSystemBarsBehavior(previousBarsBehavior);
+        }
+        systemBarsHidden = hide;
     }
 
     private void emit(String kind, String payload) {
@@ -227,6 +264,7 @@ public class GameRuntimePlugin extends Plugin {
         WebView old = game;
         game = null;
         session = null;
+        expanded = false;
         if (old != null) {
             WebViewCompat.removeWebMessageListener(old, "DayEnglishRelay");
             old.stopLoading();

@@ -142,6 +142,7 @@ export function GamePlayer({ game, rollout }: { game: GameManifest; rollout?: 'a
   useEffect(() => {
     if ((!nativeSupported && !frame.current) || !allowed || maintenance) return;
     const scope = gameScope();
+    const navigateToCatalog = () => backAction.current();
     const hasAccess = () => !managed || gameAccessAllowed();
     const canResume = () => foreground.current && hasAccess() &&
       document.visibilityState === 'visible' && !leaving.current && !promptRef.current;
@@ -201,10 +202,10 @@ export function GamePlayer({ game, rollout }: { game: GameManifest; rollout?: 'a
       const payload = request.payload;
       switch (request.method) {
         case 'view.set': {
-          if (nativeSupported) throw new GameFailure('unavailable');
           if (leaving.current || promptRef.current)
             throw new GameFailure('busy');
           const { expanded: next } = WindowSchema.parse(payload);
+          if (surface) return surface.setExpanded(next);
           const container = player.current;
           const height = next ? container?.getBoundingClientRect().height || 1 : 0;
           expansionRequested.current = next;
@@ -220,6 +221,11 @@ export function GamePlayer({ game, rollout }: { game: GameManifest; rollout?: 'a
           }
           return { expanded: expansionRequested.current };
         }
+        case 'navigation.exit':
+          z.null().parse(payload);
+          if (leaving.current || promptRef.current) throw new GameFailure('busy');
+          navigateToCatalog();
+          return null;
         case 'save.load': {
           const save = await loadSave(
             scope,
@@ -312,8 +318,8 @@ export function GamePlayer({ game, rollout }: { game: GameManifest; rollout?: 'a
       }
     };
     const surface = nativeSupported ? nativeGameTransport(
-      game, ru ? 'ru' : 'en', !managed || gameAccessAllowed(),
-      () => backAction.current(),
+      game, !managed || gameAccessAllowed(),
+      navigateToCatalog,
       (active) => {
         foreground.current = active;
         lastTick = performance.now();
