@@ -95,15 +95,16 @@ function Back() {
   return <button onClick={() => void navigate(-1)}>Back</button>;
 }
 
-function App() {
+function App({ path = '/' }: { path?: string }) {
   useEffect(connectGameAvailability, []);
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ProductAnnouncements>
         <Back />
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/games" element={<GamesPage />} />
+          <Route path="/games/:gameId" element={<GamesPage />} />
           <Route path="/updates" element={<AnnouncementsPage />} />
         </Routes>
       </ProductAnnouncements>
@@ -117,6 +118,19 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+it('shows the public catalogue without rollout access and still gates launching a game', async () => {
+  const request = useApi();
+  setAccount('ordinary');
+  render(<App path="/games" />);
+  await screen.findByRole('heading', { name: /Люми и дорога огней/ });
+  const catalog = request.mock.calls.find(([url]) => url.endsWith('/v1/games/catalog'));
+  expect(catalog).toBeDefined();
+  expect(new Headers(catalog?.[1]?.headers).has('authorization')).toBe(false);
+  await userEvent.click(screen.getByRole('link', { name: /^(start|open) game$/i }));
+  expect(await screen.findByRole('heading', { name: 'This section is unavailable' })).toBeVisible();
+  expect(screen.queryByTitle('Люми и дорога огней')).not.toBeInTheDocument();
 });
 
 it('waits for the tester’s access and hides the announcement and history entry when access is revoked', async () => {
