@@ -1,7 +1,8 @@
 # DayEnglish · English course and book reader (A1 → B2)
 
-**Live:** https://dayenglish.ru — auto-deploys from `main`.
-Public brand **DayEnglish**; the repo/engine keeps its working name _English for Developers_.
+**Website:** https://dayenglish.ru. The web deployment runs from `main` when enabled.
+**DayEnglish** is the public name. The repository is `OxfordEnglish` and the npm
+package is `oxford-english`.
 
 An **offline-first PWA** for systematically learning English from A1 to B2, built around the idea of a
 **learning day**: a daily route of grammar → reading → listening → practice, closed by a unit
@@ -14,7 +15,8 @@ builds — but the course is general-English A1→B2, not dev-only.
 **Docs map:**
 
 - `AGENTS.md` — current project map, conventions, invariants, and checks for coding agents.
-- `CODEX_SETUP.md` — repo-local Codex skills and MCP setup.
+- [CODEX_SETUP.md](CODEX_SETUP.md) — Codex skills and MCP setup.
+- [GSD_WORKFLOW.md](GSD_WORKFLOW.md) — milestones, local planning and verification in Codex.
 - `DESIGN_DOC.md` — original engine/content design, design tokens, and M0–M9 roadmap;
   backend, monetization, and delivery assumptions there are historical.
 - `server/README.md` — the separate Hono API and its local checks.
@@ -88,21 +90,22 @@ only when requested. Its manifest records synthetic-fixture provenance and hashe
 Tours suspend reading statistics and position writes, restore the reading place
 and focus, and never submit exercises, save words or make paid AI requests.
 
-### Independent games (development foundation)
+### Independent games
 
 Games use the separately installable [Game SDK](packages/game-sdk/README.md),
 with a [standalone integration fixture](examples/game-integration/README.md).
 Run `npm run games:demo` alongside Vite and open `/games/integration-demo`.
 The browser host exposes confirmed vocabulary capture, translation, local
 checkpoints, optional server cloud-save/Pro checks and local learning progress.
-Game API enablement/migration is separate; no production game is registered.
-Android game embedding and cross-device game analytics are not enabled yet.
+Game API enablement, registry entries and the rollout audience are configured
+server-side. Cross-device learning-event aggregation is outside the current SDK.
 Dexie v9 adds an isolated game-record table; existing course/SRS tables retain
 their semantics.
 
-The catalogue is available from **More → Games** (`/games`), with per-game details
-at `/games/:gameId/about` and an isolated player at `/games/:gameId`. Optional
-`presentation` metadata controls the artwork, description, topics, controls,
+Open **Games** in the main navigation to browse the public catalogue
+(`/games`). Per-game details are at `/games/:gameId/about` and the isolated
+player is at `/games/:gameId`. Server rollout settings govern play. Optional
+`presentation` metadata defines artwork, description, topics, controls,
 chapter overview and maintenance state. The
 [Lumi registry example](examples/lumi-catalog.json) uses an intentionally invalid
 deployment URL; it is a template, not a registered production release. Legacy
@@ -119,18 +122,21 @@ For static hosting, add approved game IDs to `public/game-routes.json` before th
 web release. Build and deployment generate/upload the corresponding deep-link
 aliases, including `/about`. Chapter/release updates keep the same game ID and
 do not require additional page aliases. `submit` is a reserved game ID.
-The current Lumi game must implement SDK checkpoint load/write before promising
-persistent continuation; removing the temporary catalogue notice does not complete
-that integration or make the game ready for release.
-Android currently offers a website handoff; isolated native embedding is pending.
+On Android, launching a game requires Android rollout access. Approved Lumi
+release URLs can open in the dedicated `GameRuntime` WebView when the installed
+app has the plugin. Other releases offer a website link. Verify the registered
+release and the installed app when testing availability.
 
 ## Quick start
 
 ```bash
 npm ci                 # Node 22.13+; CI uses Node 22
-cp .env.example .env   # optional: fill in feedback / analytics / donation config
 npm run dev            # http://localhost:5173
 ```
+
+Copy `.env.example` to `.env` if you need optional configuration. For local
+account, sync or billing work, follow the [API setup](server/README.md#run-and-verify-locally)
+and point `VITE_API_BASE` at the local API.
 
 Open `/kitchen-sink` (dev only) to see the full design system.
 
@@ -144,6 +150,7 @@ Open `/kitchen-sink` (dev only) to see the full design system.
 | `npm run format`         | Prettier write                                       |
 | `npm test`               | Vitest run (**run before pushing — CI gates on it**) |
 | `npm run validate:packs` | Content-pack validator (structural + logical checks) |
+| `npm run games:demo`     | Local game SDK integration fixture                  |
 
 ## Page layout and navigation
 
@@ -472,27 +479,34 @@ src/
     practice/          exercise engine (9 types) + shell (hints, reveal, common-errors)
     learn/             vocabulary / reading / grammar section views + day summary
     listen/            listening player (A-B loop, transcript, dictation)
-    reader/            book reader: EPUB/PDF import, word/phrase lookup, read-aloud, bookmarks
+    reader/            EPUB/PDF/DOCX/FB2 import, word/phrase lookup, read-aloud, bookmarks
     srs/ vocab/        FSRS review + personal lexicon (words/phrases, translations cache)
-    ai/                BYOK AI layer (providers, hints, in-context word, exercise gen)
+    account/ sync/     account access, device linking, subscriptions and sync
+    ai/                managed AI and BYOK providers
+    games/             rollout, catalogue, isolated host and save handling
+    announcements/     release cards and update history
     i18n/              hand-rolled UI localization (useUiLang + tr + shared exLabels); RU is default
     migration/         cross-site .online → .ru progress migration (see below)
     analytics/ feedback/ support/ pwa/ onboarding/   growth & platform glue
   shared/ui/           design-system kit (Button, Console, Option, Popover, …)
   shared/lib/          small utilities (cn, audio/read-aloud)
+  db/                  Dexie schemas and migrations
 packs/
   ...                  ignored BYOC/local content only
 public/packs/
   dev-english-a2/      tracked public pack (A1–B2; directory name is historical)
 server/                separate Hono API package (own dependencies/typechecks/smokes)
 android/               Capacitor Android shell
+packages/game-sdk/     SDK source and game/host contract
+examples/              standalone game fixture and registry examples
 tools/content-forge/   separate authoring-time MCP package
 .agents/skills/        repo-local Codex skills
 .codex/                MCP setup script/template; generated config stays local
 scripts/
   validate-packs.ts    content validator
   deploy-yc.sh         Yandex Object Storage deploy
-docs/plans/            working plans (gitignored)
+.planning/             GSD plans and evidence (gitignored except config.json)
+docs/                  existing private plans and runbooks (gitignored)
 ```
 
 ## Content & licensing
@@ -527,6 +541,10 @@ because Cloudflare's proxy edge is throttled in RU.)_
    hashed assets (long cache) → content packs → `index.html`/`sw.js`/`manifest` **last** (no-cache).
    It also writes **200-route aliases** (`index.html` copied to each public route key) so deep links
    don't soft-404, and uploads `sitemap.xml`/`robots.txt`.
+
+Use `dev` for normal integration and `main` for production releases. The separate
+[CI workflow](.github/workflows/ci.yml) runs pack validation and the API checks
+alongside lint, the web build and Vitest on pull requests and pushes to `main` or `dev`.
 
 **GitHub Secrets** the workflow needs (Settings → Secrets and variables → Actions):
 
@@ -669,12 +687,11 @@ these are config, not secrets. Set them in a gitignored `.env` (see `.env.exampl
 - **i18n:** UI is RU by default (`useUiLang`); `tr()` for bilingual content, `exLabels()` for repeated
   labels. English _course content_ stays English by design.
 
-## Roadmap status
+## Roadmap and release status
 
-Engine **M0–M9 complete** (offline PWA, BYOK AI, FSRS, 9 exercise types, content packs, placement test,
-grammar reference, reader, i18n). Post-M9 growth work shipped: analytics, onboarding tour, install
-prompt, feedback, donations, Yandex Cloud migration and prerendered SEO. Accounts, sync, TOTP/recovery,
-managed AI, subscription checkout, and the Android shell are also implemented. Release 1.0.0 is in
-`main`; local history records RuStore moderation submission, not a confirmed store publication.
-See private `docs/work-queue.md`, `docs/plans/GLOBAL_PLAN.md`, and `docs/codex/project-context.md`
-for dated decisions and remaining work. Verify current production/store status separately.
+[DESIGN_DOC.md](DESIGN_DOC.md) records the original M0–M9 roadmap. The source
+also includes accounts, sync, managed AI, subscriptions, Android and the game
+platform described above. For active work, see [GSD_WORKFLOW.md](GSD_WORKFLOW.md).
+The existing backlog and dated release evidence live in private `docs/`.
+Check the deployed web build, API revision or installed APK for the status of
+that release. The Android install flow links to the RuStore app listing.

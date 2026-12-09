@@ -40,7 +40,7 @@ export default defineConfig(({ mode }) => {
       // on installed PWAs / returning visitors. Update checks run on focus/visibility, not a timer,
       // so an actively-used session isn't reloaded mid-exercise (see src/features/pwa/update.ts).
       registerType: 'autoUpdate',
-      includeAssets: ['icons/app-256.png', 'icons/app-512.png', 'icons/app-512-maskable.png'],
+      includeAssets: ['icons/dayenglish-192.png', 'icons/dayenglish-512.png', 'icons/dayenglish-512-maskable.png'],
       manifest: {
         name: 'DayEnglish',
         short_name: 'DayEnglish',
@@ -50,9 +50,9 @@ export default defineConfig(({ mode }) => {
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: 'icons/app-256.png', sizes: '256x256', type: 'image/png', purpose: 'any' },
-          { src: 'icons/app-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: 'icons/app-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/dayenglish-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/dayenglish-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icons/dayenglish-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

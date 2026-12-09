@@ -10,7 +10,8 @@
 > Текущий продукт — DayEnglish A1–B2 с Hono API, аккаунтами/синхронизацией,
 > подпиской, managed AI и Android/Capacitor. Утверждения «без backend», «только BYOK»
 > и исходная модель распространения описывают ранний этап. Актуальная карта,
-> правила и проверки: `AGENTS.md`, `README.md`, `server/README.md`.
+> правила и проверки описаны в [AGENTS.md](AGENTS.md), [README.md](README.md) и
+> [server/README.md](server/README.md). Текущие планы ведутся по [GSD_WORKFLOW.md](GSD_WORKFLOW.md).
 > Форматы сверять с `src/content/schema.ts`, `src/db/db.ts` и API contracts;
 > дизайн-токены — с `src/app.css`. Исходные разделы и нумерация сохранены для ссылок.
 

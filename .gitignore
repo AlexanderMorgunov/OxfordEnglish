@@ -22,10 +22,15 @@ npm-debug.log*
 # (DESIGN_DOC.md and README.md live at the repo root and stay tracked.)
 /docs/
 
+# Share GSD settings while keeping planning, research and evidence local.
+/.planning/*
+!/.planning/config.json
+
 # --- Content Forge authoring tool: large/derived data, never committed ---
 tools/content-forge/node_modules/
 tools/content-forge/.cache/
 tools/content-forge/data/*.sqlite
+tools/content-forge/data/*.sqlite-*
 tools/content-forge/data/wordlists.json
 tools/content-forge/vendor/
 # Throwaway per-unit content builders — kept locally, regenerated content is what ships.
@@ -48,6 +53,7 @@ tools/content-forge/scripts/_build_*.mjs
 # Codex machine-local paths and overrides; shared rules/skills stay tracked.
 /.codex/config.toml
 /.codex/config.local.toml
+/.claude/settings.local.json
 
 # Private infrastructure experiments and local recovery archives.
 /.local-only/

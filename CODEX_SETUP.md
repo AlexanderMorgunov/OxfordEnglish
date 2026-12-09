@@ -4,6 +4,13 @@ Project rules live in [AGENTS.md](AGENTS.md). Task-specific skills are checked i
 under [.agents/skills](.agents/skills); they require no global installation. Start
 a new session after changing instructions, skills, or MCP configuration.
 
+## GSD
+
+DayEnglish uses the global Codex GSD installation. The shared
+[project settings](.planning/config.json) load from the repository root. The
+[DayEnglish GSD guide](GSD_WORKFLOW.md) covers first use, local planning files,
+and the PowerShell runtime check.
+
 ## Local MCP setup (Windows / PowerShell)
 
 Use Node 22.13+ (CI uses Node 22), install the root dependencies with `npm ci`,
@@ -54,7 +61,7 @@ running chat.
 | `CLAUDE.md`                                          | Root `AGENTS.md`, with nested rules for the API and Content Forge                       |
 | `.claude/skills/*`                                   | `.agents/skills/*`, adapted for this Vite/Hono project                                  |
 | Global UI polish skill                               | Repo-local `make-interfaces-feel-better`                                                |
-| Research/plan/implement/debug/review/commit commands | `dayenglish-workflow` skill, invoked in natural language or with `$dayenglish-workflow` |
+| Research/plan/implement/debug/review commands        | `dayenglish-workflow` for project practices and global GSD for milestones and phases    |
 | Claude named agents, Fable, advisor                  | Independent review only with tools and delegation actually available for the task       |
 | `.mcp.json`                                          | Generated project `.codex/config.toml`                                                  |
 | Claude permission allowlist / `model: opus`          | Not imported; current Codex runtime policy and model settings apply                     |
@@ -66,7 +73,7 @@ Codex skills retain the relevant React guidance and the original source metadata
 but scope it to the installed React version and this SPA. Reviews report findings;
 they do not silently refactor everything under review.
 
-Private plans and history stay under ignored `docs/`. Public rules contain only
+Private plans and history stay under ignored `docs/` and `.planning/`. Public rules contain only
 the technical context needed to work safely. No raw chat logs, secret values, or
 personal planning have been copied into tracked documentation.
 
