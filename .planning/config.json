@@ -1,0 +1,22 @@
+{
+  "mode": "interactive",
+  "response_language": "Russian",
+  "planning": {
+    "commit_docs": false,
+    "search_gitignored": false
+  },
+  "git": {
+    "branching_strategy": "none",
+    "base_branch": "dev",
+    "create_tag": false
+  },
+  "workflow": {
+    "auto_advance": false,
+    "use_worktrees": false,
+    "nyquist_validation": true,
+    "ai_integration_phase": true
+  },
+  "parallelization": {
+    "enabled": false
+  }
+}

@@ -195,7 +195,8 @@ host sandbox blocks top navigation, popups and unrelated permissions. No externa
 scripts or publisher updates should bypass review. There is no automated
 publishing pipeline/marketplace in v0.1.
 
-The `/games` route and navbar entry are controlled by the catalog rollout.
+The main navigation links to the public catalogue at `/games`. Rollout settings
+control game launch and submission.
 Static production hosting needs a fallback for `/games/:gameId` or generated
 aliases for approved IDs; the local Vite route alone does not configure a CDN.
 Stage/prove deep links before advertising them.

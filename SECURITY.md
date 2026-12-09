@@ -1,8 +1,7 @@
 # Security Policy
 
-Thanks for helping keep this project and its users safe. This is a **free, open-source,
-offline-first PWA with no backend and no user accounts** — please read the scope below before
-reporting, so reports stay useful and easy to triage.
+DayEnglish includes an offline-first web app, a Capacitor Android app and an
+optional API for accounts, sync, subscriptions and managed AI.
 
 ## Reporting a vulnerability
 
@@ -23,13 +22,13 @@ disclosed as published GitHub Security Advisories, which credit the reporter.
 
 ## Recognition
 
-There is **no paid bounty** — the project is free and non-commercial. Valid reports are credited
+There is **no paid bounty**. Valid reports are credited
 by name (with a link, if you want one) on the published advisory and in the app's acknowledgements.
 Higher-quality reports (clear repro, PoC, suggested fix) get more prominent credit.
 
 ## In scope
 
-The client application and how it handles untrusted data:
+The DayEnglish web app, Android app and API, including these boundaries:
 
 - **XSS / injection** via imported or bring-your-own content packs, book files (EPUB/FB2/DOCX/PDF),
   or any rendered user-supplied text.
@@ -37,6 +36,9 @@ The client application and how it handles untrusted data:
   including any bring-your-own AI key.
 - **Service worker / cache** trust and scope issues.
 - **Content-pack integrity** — a malicious pack bypassing validation.
+- **Account and data access**, including session handling, recovery, device linking, sync and book files.
+- **Server-side authorization** for subscriptions, managed AI and game resources or saves.
+- **Game isolation** between a game and the DayEnglish host on web or Android.
 - **Supply chain** in the build / dependencies that ships exploitable code to users.
 
 ## Out of scope
@@ -47,7 +49,7 @@ To keep triage light, the following are generally **not** accepted:
 - Reports that require a rooted/compromised device, physical access, or a malicious browser
   extension.
 - Missing security headers or best-practice suggestions with no demonstrated impact.
-- Denial of service, rate-limiting, or brute-force (there is no backend to attack).
+- Volumetric denial of service or reports about limits with no demonstrated security impact.
 - Automated scanner output with no verified, reproducible impact.
 - Vulnerabilities in third-party dependencies that are already publicly known — report those
   upstream (we still appreciate a heads-up if we're shipping a vulnerable version).

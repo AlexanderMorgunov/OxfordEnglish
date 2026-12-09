@@ -35,7 +35,7 @@ test('fit follows real geometry and switches to Sections for large labels or sho
     height: 900,
     available: 1120,
     required: 1050,
-    labelWidth: 60,
+    bottomRequired: 350,
   };
   expect(navigationLayout(size)).toBe('wide');
   expect(navigationLayout({ ...size, required: 1200 })).toBe('bottom');
@@ -43,7 +43,7 @@ test('fit follows real geometry and switches to Sections for large labels or sho
     'bottom'
   );
   expect(
-    navigationLayout({ ...size, width: 390, available: 350, labelWidth: 120 })
+    navigationLayout({ ...size, width: 390, available: 350, bottomRequired: 420 })
   ).toBe('stacked');
   expect(navigationLayout({ ...size, height: 390 })).toBe('stacked');
 });

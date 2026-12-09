@@ -1,6 +1,6 @@
 ---
 name: dayenglish-workflow
-description: Research, plan, implement, debug, or review substantial DayEnglish changes using private local plans, appropriate tests, browser evidence, and the owner's commit/release conventions.
+description: Research, plan, implement, debug, or review substantial DayEnglish changes using GSD and private local plans, appropriate tests, browser evidence, and the owner's commit/release conventions.
 ---
 
 # DayEnglish development workflow
@@ -17,10 +17,11 @@ and affected UI. Read the relevant private plan and `docs/work-queue.md` if pres
 historical summaries and old pending-ops lists can be stale. Separate implemented,
 deployed-at-a-known-date, planned, deliberately deferred, and unknown states.
 
-For substantial work, write a concrete plan under ignored `docs/`: problem,
-observable intended behavior, touched boundaries, ordered steps, and verification.
-Read enough relevant context to resolve the task; do not load every file or demand
-a ticket number. A small fix may need only a concise plan in the conversation.
+Use the global GSD workflow described in [GSD_WORKFLOW.md](../../../GSD_WORKFLOW.md)
+for new milestones and phases. Put the active plan in ignored `.planning/`, with
+the problem, observable behavior, code boundaries, ordered steps, and checks.
+Continue existing work from its private plan in `docs/` and link to it if it
+enters a GSD phase. A small fix may need only a concise plan in the conversation.
 
 The owner's recurring flow includes independent plan and implementation review
 for substantial changes. When requested or authorized for this task, use available
@@ -48,6 +49,9 @@ manual-edit, cancellation and ownership behavior before implementing async UI.
 Proceed through the authorized scope without artificial per-phase pauses. Adapt
 routine details to the code; clarify material product decisions that cannot be
 inferred. Keep completed work and private plan status current.
+Check GSD execution skills for code commits, worktrees, and delegated agents.
+When those effects fall outside the user's authorization, implement the plan
+directly, verify it, and record the outcome in the local GSD artifacts.
 
 Reproduce a bug at the boundary that matters: an API-only check once passed while
 the production account UI was disabled by missing `VITE_API_BASE`. UI errors need

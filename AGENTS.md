@@ -15,6 +15,9 @@ in Russian. Code identifiers, comments, and commit subjects are English.
 - Local `docs/codex/project-context.md` records the Claude history handover,
   decisions, and unresolved items. Historical “shipped” claims are dated evidence,
   not proof of the current production state. Do not reload raw chats for every task.
+- GSD is installed globally in Codex. See [GSD_WORKFLOW.md](GSD_WORKFLOW.md) for
+  setup and routing. `.planning/config.json` is shared. All other `.planning/`
+  files are private, like `docs/`, and stay out of commits.
 
 ## Architecture
 
@@ -31,6 +34,9 @@ in Russian. Code identifiers, comments, and commit subjects are English.
   injected in-memory stores for local smokes. `server/src/app.ts` builds the app.
 - `tools/content-forge/`: separate authoring-time MCP package, Node SQLite, Piper.
   Never import it into the application bundle.
+- `src/features/games`, `packages/game-sdk/`, `server/src/routes/games.ts`:
+  game host, public bridge contract, public catalogue and gated play/saves API. Approved Lumi
+  releases can also use the dedicated Android `GameRuntime` WebView.
 - `android/` + `capacitor.config.ts`: Capacitor shell (`ru.dayenglish.app`). Its
   bundle is shipped in the APK; it does not register a service worker.
 
@@ -84,7 +90,10 @@ in Russian. Code identifiers, comments, and commit subjects are English.
 ## Working and verification
 
 - For substantial changes: research → concrete plan → implementation → relevant
-  tests and browser verification → review. Use the `dayenglish-workflow` skill.
+  tests and browser verification → review. Use the `dayenglish-workflow` skill
+  with GSD for new milestones and phases. Keep each active GSD plan and its
+  evidence in `.planning/`. Older plans and the private work queue remain under
+  `docs/`; link to them where relevant.
   For new or reworked UI flows, use `ux-ui-design` for task evidence, real reference
   flows, synthesis and a UX walkthrough before UI styling. Use `ux-audit` for
   existing flows, `product-ux`, `frontend-design`, and relevant `web-accessibility`
@@ -116,6 +125,11 @@ in Russian. Code identifiers, comments, and commit subjects are English.
   blanket `git add -A`. Commit subjects follow existing history, e.g.
   `fix(reader): keep the popup inside the viewport`; no `TD-XXX` requirement and no
   AI attribution/session trailers. Do not publish reviews or merge by implication.
+- GSD does not grant permission to commit, push, tag, open a PR, merge, migrate,
+  deploy, or start delegated work. Some GSD execution and shipping workflows
+  create code commits despite `planning.commit_docs: false`. Check the workflow's
+  effects before invoking it. Apply the plan directly if its execution workflow
+  requires commits or delegation outside the authorized scope.
 
 ## Operations and tools
 

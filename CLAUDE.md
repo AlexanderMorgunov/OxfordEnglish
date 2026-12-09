@@ -6,7 +6,8 @@ conventions, data/operation invariants, and verification commands. Also read
 
 `README.md` describes the current system. `DESIGN_DOC.md` preserves the original
 engine/content design; its no-backend and BYOK-only scope is historical.
-Private plans and the dated agent handover live in ignored `docs/`.
+Private plans and the dated agent handover live in ignored `docs/`. Codex GSD
+planning follows [GSD_WORKFLOW.md](GSD_WORKFLOW.md) and keeps state in `.planning/`.
 
 Claude-specific `.mcp.json`, `.claude/skills/`, commands, and settings remain
 available. Their commands were originally copied from other projects: root project

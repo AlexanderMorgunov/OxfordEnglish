@@ -4,7 +4,6 @@ Separate **Hono/Node** service for username/password and legacy-key accounts, cr
 book-file storage, trial/Pro entitlements, Robokassa checkout, managed AI,
 TOTP/backup-code recovery, and the owner's admin surface. Production architecture:
 Yandex Serverless Containers + API Gateway, YDB, Object Storage, and Lockbox.
-This is no longer the original auth-only skeleton.
 
 Project conventions and invariants: [../AGENTS.md](../AGENTS.md) and
 [AGENTS.md](AGENTS.md). Detailed design/deployment plans are local and ignored:
@@ -39,7 +38,8 @@ game/resource registry. Run the additive `game_saves` and `feature_settings`
 migrations before deploying this API revision. The frontend build does not run
 server migrations.
 
-The catalogue defaults to off, including when the module is mounted. Open
+Once the module is mounted, `GET /v1/games/catalog` exposes the public registry.
+Play and submission default to off. Open
 `/admin`, enter the existing admin token, and set the mode in **Функции · Каталог игр**.
 Use **Тестирование** and add the account IDs allowed to preview it. **Открыта всем**
 includes guests. Switching back to **Выключена** closes the rollout while keeping
@@ -58,8 +58,9 @@ In-process rollout coverage: `npx tsx src/featureSettings.smoke.ts`.
 
 Private chapter downloads additionally require `GAMES_S3_BUCKET`, existing S3
 credentials and origin-specific bucket CORS. See the [SDK integration guide](../packages/game-sdk/README.md)
-for the registry schema, signed URL constraints, deployment prerequisites and
-current browser-only boundaries. In-process coverage: `npx tsx src/games.smoke.ts`.
+for the registry schema, signed URL constraints and deployment prerequisites.
+Native play requires Android rollout access, the `GameRuntime` plugin and
+an approved Lumi release URL. In-process coverage is in `src/games.smoke.ts`.
 
 Registry `presentation` is optional and returned by the public catalogue. It
 contains bounded editorial text, topics, chapter descriptions, controls,
@@ -77,7 +78,7 @@ be listed in `public/game-routes.json` for static web deep links.
 - `src/app.ts`: builds the app, CORS/limits, routes, and injectable stores; chooses
   YDB/Object Storage adapters when configured. `src/index.ts` serves HTTP.
 - `src/routes/`: auth/device linking, sync, blobs, account deletion, entitlements,
-  billing, AI, TOTP/recovery, and admin routes. Health is `/health`; API paths
+  billing, AI, TOTP/recovery, game catalogue/saves, and admin routes. Health is `/health`; API paths
   start with `/v1`, including `/v1/.well-known/jwks.json`.
 - `src/contract.ts`: wire schemas mirrored in
   `../src/features/account/contract.ts`; `src/sync.ts` resolves conflicts in parity

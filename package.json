@@ -1,7 +1,7 @@
 {
   "name": "oxford-english",
   "private": true,
-  "version": "1.0.7",
+  "version": "1.0.8",
   "type": "module",
   "scripts": {
     "games:demo": "node examples/game-integration/server.mjs",
@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:packs": "tsx scripts/validate-packs.ts",
-    "icons:android": "node scripts/android-icons.mjs"
+    "icons:app": "node scripts/app-icons.mjs",
+    "icons:android": "npm run icons:app"
   },
   "dependencies": {
     "@capacitor-community/text-to-speech": "^8.0.2",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@capacitor/cli": "^8.5.2",
     "@eslint/js": "^9.25.0",
+    "@resvg/resvg-js": "2.6.2",
     "@tailwindcss/vite": "^4.1.4",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
