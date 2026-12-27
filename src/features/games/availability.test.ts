@@ -5,6 +5,8 @@ import {
   gameAccessAllowed,
   refreshGameAvailability,
   useGameAvailability,
+  telephoningAccessAllowed,
+  useTelephoningAvailability,
 } from './availability';
 
 vi.mock('@/features/account/config', () => ({
@@ -134,4 +136,28 @@ it('closes current access when the persisted session changes in another tab', as
   expect(useGameAvailability.getState()).toMatchObject({ access: 'session-changed', epoch: epoch + 1 });
   await refreshGameAvailability();
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps Telephoning independent of games, revokes it and does not inherit access after logout', async () => {
+  useAccount.setState({ accountId: 'tester', status: 'authenticated', sessionRevision: 1 });
+  const reply = (allowed: boolean) => Response.json({
+    version: 1, validForMs: 30_000,
+    features: { games_catalog: { allowed: false, revision: 1 }, telephoning_course: { allowed, revision: 1 } },
+  });
+  let allowed = true;
+  vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => reply(allowed && new Headers(init.headers).get('authorization') === 'Bearer tester')));
+  dispose = connectGameAvailability();
+  await refreshGameAvailability();
+  expect(gameAccessAllowed()).toBe(false);
+  expect(telephoningAccessAllowed()).toBe(true);
+  allowed = false;
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(false);
+  allowed = true;
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(true);
+  useAccount.setState({ accountId: null, status: 'anonymous', sessionRevision: 2 });
+  expect(telephoningAccessAllowed()).toBe(false);
+  await refreshGameAvailability();
+  expect(useTelephoningAvailability.getState().access).toBe('denied');
 });

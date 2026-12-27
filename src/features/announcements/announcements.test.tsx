@@ -16,6 +16,8 @@ import {
 } from '@/features/games/availability';
 import { AnnouncementsPage } from '@/pages/AnnouncementsPage';
 import { GamesPage } from '@/pages/GamesPage';
+import { telephoningAnnouncement } from './telephoning';
+import { useCompleteAnnouncementVisit } from './model';
 import fixture from '../../../examples/lumi-catalog.json';
 import { AnnouncementSlot } from './AnnouncementSlot';
 import { ProductAnnouncements } from './ProductAnnouncements';
@@ -32,11 +34,13 @@ const [lumi] = fixture;
 if (!lumi) throw new Error('Missing Lumi catalogue fixture');
 const account = useAccount.getState();
 let decision = true;
+let telephoningDecision = false;
 let catalogFails = false;
 let games: unknown[] = fixture;
 
 function useApi() {
   decision = true;
+  telephoningDecision = false;
   catalogFails = false;
   games = fixture;
   useAccount.setState({
@@ -55,6 +59,7 @@ function useApi() {
                 'Bearer tester',
             revision: 1,
           },
+          telephoning_course: { allowed: telephoningDecision && new Headers(init?.headers).get('authorization') === 'Bearer tester', revision: 1 },
         },
       });
     }
@@ -106,10 +111,16 @@ function App({ path = '/' }: { path?: string }) {
           <Route path="/games" element={<GamesPage />} />
           <Route path="/games/:gameId" element={<GamesPage />} />
           <Route path="/updates" element={<AnnouncementsPage />} />
+          <Route path="/syllabus" element={<TelephoningTarget />} />
         </Routes>
       </ProductAnnouncements>
     </MemoryRouter>
   );
+}
+
+function TelephoningTarget() {
+  useCompleteAnnouncementVisit(telephoningAnnouncement, true);
+  return <h1>Course programme</h1>;
 }
 
 afterEach(() => {
@@ -131,6 +142,26 @@ it('shows the public catalogue without rollout access and still gates launching 
   await userEvent.click(screen.getByRole('link', { name: /^(start|open) game$/i }));
   expect(await screen.findByRole('heading', { name: 'This section is unavailable' })).toBeVisible();
   expect(screen.queryByTitle('Люми и дорога огней')).not.toBeInTheDocument();
+});
+it('shows the new course only to the tester and remembers a successful query-string destination', async () => {
+  useApi();
+  decision = false;
+  telephoningDecision = true;
+  setAccount('ordinary');
+  render(<App />);
+  await act(refreshGameAvailability);
+  expect(screen.queryByRole('heading', { name: 'English for Telephoning' })).not.toBeInTheDocument();
+  act(() => setAccount('tester'));
+  await screen.findByRole('heading', { name: 'English for Telephoning' });
+  await userEvent.click(screen.getByRole('link', { name: 'Open course' }));
+  expect(screen.getByRole('heading', { name: 'Course programme' })).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.queryByRole('heading', { name: 'English for Telephoning' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('link', { name: 'Updates' }));
+  expect(screen.getByRole('heading', { name: 'English for Telephoning' })).toBeVisible();
+  telephoningDecision = false;
+  await act(refreshGameAvailability);
+  expect(screen.queryByRole('heading', { name: 'English for Telephoning' })).not.toBeInTheDocument();
 });
 
 it('waits for the tester’s access and hides the announcement and history entry when access is revoked', async () => {

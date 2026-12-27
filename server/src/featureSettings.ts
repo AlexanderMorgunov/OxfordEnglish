@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { CredentialsSchema } from './contract.js';
 
 export const GAME_FEATURE = 'games_catalog';
-export const FeatureKeySchema = z.enum([GAME_FEATURE]);
+export const TELEPHONING_FEATURE = 'telephoning_course';
+export const FeatureKeySchema = z.enum([GAME_FEATURE, TELEPHONING_FEATURE]);
 export type FeatureKey = z.infer<typeof FeatureKeySchema>;
 export const FEATURE_VALID_FOR_MS = 30_000;
 

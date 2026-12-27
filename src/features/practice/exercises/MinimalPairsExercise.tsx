@@ -1,6 +1,6 @@
 import { useExerciseState } from './useExerciseState';
 import type { Exercise } from '@/content/schema';
-import { packMediaUrl } from '@/content/loader';
+import { usePackMediaUrl } from '@/content/media-base';
 import { playClip } from '@/shared/lib/audio';
 import { Button, Console, Option } from '@/shared/ui';
 import { useUiLang } from '@/features/i18n/uiLang';
@@ -25,6 +25,7 @@ function optionState(
 }
 
 export function MinimalPairsExercise({ exercise, onSolved }: Props) {
+  const packMediaUrl = usePackMediaUrl();
   const ru = useUiLang((s) => s.lang) === 'ru';
   const [chosen, setChosen] = useExerciseState(exercise.id, 'chosen', null);
   const attempt = useExerciseAttempt(exercise, onSolved);

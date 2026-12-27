@@ -54,6 +54,7 @@ export const GapFillExercise = z.object({
   ...ExerciseBase,
   type: z.literal('gap-fill'),
   prompt: z.string().min(1),
+  promptRu: z.string().min(1).optional(),
   cue: z.string().optional(),
   answers: z.array(z.string().min(1)).min(1),
   caseSensitive: z.boolean().optional(),
@@ -63,7 +64,9 @@ export const ChoiceExercise = z.object({
   ...ExerciseBase,
   type: z.literal('choice'),
   prompt: z.string().min(1),
+  promptRu: z.string().min(1).optional(),
   options: z.array(z.string()).min(2),
+  optionsRu: z.array(z.string().min(1)).optional(),
   correctIndex: z.number().int().nonnegative(),
 });
 
@@ -135,21 +138,55 @@ export const GlossaryEntry = z.object({
   ipa: z.string().optional(),
 });
 
+const Speaker = z.object({
+  name: z.string().min(1),
+  portrait: MediaRef,
+  location: LocalizedText.optional(),
+});
+export type Speaker = z.infer<typeof Speaker>;
+
 export const ReadingBlock = z.object({
   id: z.string().min(1),
   en: z.string().min(1),
   ru: z.string().optional(),
   audio: MediaRef.optional(),
+  speaker: Speaker.optional(),
+  modelReply: LocalizedText.optional(),
+  spokenReference: z.string().min(1).optional(),
+  spokenAlternatives: z.array(z.string().min(1)).optional(),
   // Optional per-block illustration (story episodes use several scenes per reading).
   image: MediaRef.optional(),
 });
 
 export const TranscriptCue = z.object({
+  speaker: Speaker.optional(),
   start: z.number().nonnegative(),
   end: z.number().nonnegative(),
   en: z.string().min(1),
   ru: z.string().optional(),
 });
+
+export const AdaptiveCallSpec = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/).max(60),
+  peer: z.string().min(1).max(40),
+  peerRu: z.string().min(1).max(40),
+  peerRuDative: z.string().min(1).max(40),
+  peerRole: LocalizedText.optional(),
+  portrait: MediaRef,
+  brief: LocalizedText,
+  goals: z.array(z.string().min(1)).min(1).max(5),
+  extraGoals: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/).max(60), title: z.string().min(1) })).max(2),
+});
+export type AdaptiveCallSpec = z.infer<typeof AdaptiveCallSpec>;
+
+export const VoicemailSpec = z.object({
+  greeting: MediaRef,
+  greetingText: LocalizedText,
+  checklist: z.array(LocalizedText).min(1).max(5),
+  sample: MediaRef,
+  sampleText: LocalizedText,
+});
+export type VoicemailSpec = z.infer<typeof VoicemailSpec>;
 
 export const ReadingSection = z.object({
   type: z.literal('reading'),
@@ -157,6 +194,17 @@ export const ReadingSection = z.object({
   title: LocalizedText,
   image: MediaRef.optional(),
   blocks: z.array(ReadingBlock).min(1),
+  adaptiveCall: z.union([z.literal('ben-interview'), AdaptiveCallSpec]).optional(),
+  voicemail: VoicemailSpec.optional(),
+  roleCall: z.object({
+    required: z.boolean().optional(),
+    contacts: z.array(Speaker),
+    callerPrompt: MediaRef,
+    receiverPrompt: MediaRef,
+    callback: MediaRef,
+    ring: MediaRef,
+    dial: MediaRef,
+  }).optional(),
   glossary: z.array(GlossaryEntry),
   // Credit for sourced (non-original) passage text, e.g. a CC-BY story.
   attribution: z.string().optional(),
@@ -229,6 +277,27 @@ export const VocabularySection = z.object({
   words: z.array(VocabEntry).min(1),
 });
 
+export const PhraseGuideEntry = z.object({
+  phrase: z.string().trim().min(1),
+  ru: z.string().trim().min(1),
+  usageRu: z.string().trim().min(1),
+  examples: z.array(z.object({ en: z.string().trim().min(1), ru: z.string().trim().min(1) })).min(1),
+  otherContextsRu: z.string().trim().min(1).optional(),
+  context: z.string().trim().min(1).optional(),
+  audio: MediaRef,
+});
+export type PhraseGuideEntry = z.infer<typeof PhraseGuideEntry>;
+
+export const PhraseGuideSection = z.object({
+  type: z.literal('phrase-guide'),
+  id: z.string().min(1),
+  title: LocalizedText,
+  phrases: z.array(PhraseGuideEntry).min(1).refine(phrases =>
+    new Set(phrases.map(entry => entry.phrase.toLowerCase())).size === phrases.length,
+  'Phrase guide entries must be unique'),
+});
+export type PhraseGuideSection = z.infer<typeof PhraseGuideSection>;
+
 export const PracticeSection = z.object({
   type: z.literal('practice'),
   id: z.string().min(1),
@@ -242,6 +311,7 @@ export const ListeningSection = z.object({
   title: LocalizedText,
   audio: MediaRef,
   transcript: z.array(TranscriptCue).optional(),
+  replyInPauses: z.boolean().optional(),
   exercises: z.array(Exercise).min(1),
 });
 
@@ -249,6 +319,7 @@ export const Section = z.discriminatedUnion('type', [
   ReadingSection,
   GrammarSection,
   VocabularySection,
+  PhraseGuideSection,
   PracticeSection,
   ListeningSection,
 ]);
@@ -259,7 +330,18 @@ export const Day = z.object({
   id: z.string().min(1),
   title: LocalizedText,
   estimatedMinutes: z.number().int().positive(),
-  sections: z.array(Section).min(1),
+  sections: z.array(Section).min(1).refine(sections => sections.every(section => {
+    if (section.type !== 'reading' || !section.roleCall) return true;
+    const { blocks, roleCall } = section;
+    const names = [blocks[0]?.speaker?.name, blocks[1]?.speaker?.name];
+    const contacts = roleCall.contacts.map(person => person.name);
+    return blocks.length >= 2 && names[0] !== names[1] &&
+      blocks.every((line, i) => line.speaker && line.audio && line.speaker.name === names[i % 2]) &&
+      contacts.includes(names[1]!) && new Set(contacts).size === contacts.length;
+  }), 'Role calls need alternating voiced speakers and a reachable contact')
+    .refine(sections => sections.filter(section => section.type === 'reading' && section.adaptiveCall).length <= 1 &&
+      sections.every(section => section.type !== 'reading' || !section.adaptiveCall || !section.roleCall),
+    'An adaptive call must be a separate optional activity'),
   tags: z.array(SkillTag),
   // CEFR tier of the day; optional so older content stays valid. Groundwork for
   // level tiers + an entry placement test (serve content matching the user).

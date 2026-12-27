@@ -3,19 +3,20 @@ import { captureDataScope, subscribeDataScope } from '@/features/account/dataSco
 import { prepareAudioInput } from '@/shared/lib/audio';
 import { claimAudioInput } from '@/shared/lib/audio-input';
 import { bounded, DictationError, dictationError } from './dictation-types';
-import type { DictationCapability, DictationMode, DictationSession, DictationUpdate } from './dictation-types';
+import type { DictationCapability, DictationMode, DictationSession, DictationUpdate, SpeechQuality } from './dictation-types';
 import { installWebDictation, probeWebDictation, startWebDictation } from './dictation-web';
 import { probeNativeDictation, startNativeDictation } from './dictation-native';
 
 const native = () => Capacitor.getPlatform() === 'android';
-export function probeDictation(signal: AbortSignal): Promise<DictationCapability> {
-  if (!native()) return probeWebDictation(signal);
+export function probeDictation(signal: AbortSignal, quality?: SpeechQuality): Promise<DictationCapability> {
+  if (!native()) return probeWebDictation(signal, quality);
   if (!Capacitor.isPluginAvailable('EnglishSpeech')) return Promise.resolve({ local: 'unavailable', system: false, install: false, native: true });
   return probeNativeDictation(signal);
 }
 export const installDictation = installWebDictation;
 
-export function startDictation(mode: DictationMode, update: (value: DictationUpdate) => void): DictationSession {
+export function startDictation(mode: DictationMode, update: (value: DictationUpdate) => void, quality?: SpeechQuality,
+  matches?: (text: string) => boolean): DictationSession {
   const scope = captureDataScope();
   const controller = new AbortController();
   let inner: DictationSession | undefined, finished = false;
@@ -39,7 +40,8 @@ export function startDictation(mode: DictationMode, update: (value: DictationUpd
       await bounded(prepareAudioInput(), controller.signal, 8000);
       if (finished || !scope() || document.hidden) throw new DictationError('canceled');
       if (native() && !Capacitor.isPluginAvailable('EnglishSpeech')) throw new DictationError('unsupported');
-      inner = (native() ? startNativeDictation : startWebDictation)(mode, value => { if (!finished && scope()) update(value); }, release);
+      const report = (value: DictationUpdate) => { if (!finished && scope()) update(value); };
+      inner = native() ? startNativeDictation(mode, report, release, matches) : startWebDictation(mode, report, release, quality, matches);
       const text = await inner.result;
       if (finished) return;
       finished = true; cleanup();

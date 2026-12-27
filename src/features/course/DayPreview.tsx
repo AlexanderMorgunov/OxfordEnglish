@@ -8,6 +8,7 @@ import type { CourseDay } from './model';
 const sections = {
   grammar: ['Грамматика', 'Grammar'],
   vocabulary: ['Лексика', 'Vocabulary'],
+  'phrase-guide': ['Устойчивые фразы', 'Useful phrases'],
   reading: ['Чтение', 'Reading'],
   listening: ['Аудирование', 'Listening'],
   practice: ['Практика', 'Practice'],
@@ -125,7 +126,7 @@ export function DayPreview({
             {day.sections.map((section) => (
               <li key={section.id}>
                 <PixelImage
-                  src={`/assets/pixel/sections/${section.type}.png`}
+                  src={`/assets/pixel/sections/${section.type === 'phrase-guide' ? 'vocabulary' : section.type}.png`}
                   alt=""
                   className="h-5 w-5 shrink-0"
                 />

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Section, VocabEntry } from '@/content/schema';
-import { packMediaUrl } from '@/content/loader';
+import { usePackMediaUrl } from '@/content/media-base';
 import { Button, SegmentedToggle } from '@/shared/ui';
 import { playClip, speakWord } from '@/shared/lib/audio';
 import { useSpeechAvailable } from '@/shared/lib/useSpeechAvailable';
@@ -11,6 +11,7 @@ import { exLabels } from '@/features/i18n/ui-strings';
 type VocabularySection = Extract<Section, { type: 'vocabulary' }>;
 
 function WordCard({ entry, testMode }: { entry: VocabEntry; testMode: boolean }) {
+  const packMediaUrl = usePackMediaUrl();
   const canSpeak = useSpeechAvailable();
   const lang = useUiLang((s) => s.lang);
   const ru = lang === 'ru';

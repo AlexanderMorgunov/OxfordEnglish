@@ -12,7 +12,7 @@ type Props = {
   onSolved?: () => void;
 };
 
-const arrayEq = (a: number[], b: number[]) =>
+const arrayEq = (a: string[], b: string[]) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
 export function OrderWordsExercise({ exercise, onSolved }: Props) {
@@ -29,7 +29,7 @@ export function OrderWordsExercise({ exercise, onSolved }: Props) {
     setPicked(next);
     if (next.length === exercise.tokens.length) {
       submit(
-        arrayEq(next, exercise.correctOrder),
+        arrayEq(next.map((k) => exercise.tokens[k]!), exercise.correctOrder.map((k) => exercise.tokens[k]!)),
         next.map((k) => exercise.tokens[k]).join(' ')
       );
     }

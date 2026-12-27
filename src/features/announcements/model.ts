@@ -35,12 +35,12 @@ export function useCompleteAnnouncementVisit(
   release: Announcement,
   ready: boolean
 ) {
-  const { pathname, state } = useLocation();
+  const { pathname, search, state } = useLocation();
   const { announcement } = useAnnouncementNavigation(release.id);
   const { id, owner, sessionRevision } = announcement;
   const visit: unknown = state?.announcement;
   const arrived =
-    pathname === release.to &&
+    pathname + search === release.to &&
     !!visit &&
     typeof visit === 'object' &&
     'id' in visit &&

@@ -18,8 +18,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import org.json.JSONArray;
 
 @CapacitorPlugin(name = "EnglishSpeech", permissions = @Permission(alias = "microphone", strings = Manifest.permission.RECORD_AUDIO))
 public class EnglishSpeechPlugin extends Plugin {
@@ -32,12 +34,18 @@ public class EnglishSpeechPlugin extends Plugin {
 
     @Override public void load() { sessions = new SpeechSession(main, this::engine); }
 
-    private Intent intent() {
-        return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+    static Intent intent(int maxResults) {
+        Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, maxResults);
+        // Only role calls request alternatives. Providers can ignore silence hints.
+        if (maxResults > 1) {
+            request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
+            request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
+        }
+        return request;
     }
 
     private SpeechSession.Engine engine(boolean local, RecognitionListener listener) {
@@ -45,7 +53,7 @@ public class EnglishSpeechPlugin extends Plugin {
         try { recognizer.setRecognitionListener(listener); }
         catch (RuntimeException error) { destroy(recognizer); throw error; }
         return new SpeechSession.Engine() {
-            @Override public void start() { recognizer.startListening(intent()); }
+            @Override public void start(int maxResults) { recognizer.startListening(intent(maxResults)); }
             @Override public void stop() { recognizer.stopListening(); }
             @Override public void cancel() { recognizer.cancel(); }
             @Override public void destroy() { EnglishSpeechPlugin.destroy(recognizer); }
@@ -77,6 +85,9 @@ public class EnglishSpeechPlugin extends Plugin {
             if (background) { call.reject("Dictation canceled", "canceled"); return; }
             if (permissionCall != null) { call.reject("Microphone permission pending", "busy"); return; }
             boolean reserved = sessions.reserve(id, "local".equals(mode), new SpeechSession.Sink() {
+                private JSONArray other;
+                @Override public int maxResults() { return Boolean.TRUE.equals(call.getBoolean("alternatives")) ? 3 : 1; }
+                @Override public void alternatives(ArrayList<String> values) { other = new JSONArray(values); }
                 @Override public void update(String phase, String preview) {
                     JSObject value = new JSObject(); value.put("session", id);
                     if (phase != null) value.put("phase", phase);
@@ -87,7 +98,12 @@ public class EnglishSpeechPlugin extends Plugin {
                     // Capacitor must retain its saved call until the permission callback consumes it.
                     if (permissionCall == call) { permissionError = error == null ? "canceled" : error; return; }
                     if (error != null) call.reject("Dictation " + error, error);
-                    else { JSObject value = new JSObject(); value.put("text", text); call.resolve(value); }
+                    else {
+                        JSObject value = new JSObject();
+                        value.put("text", text);
+                        if (other != null) value.put("alternatives", other);
+                        call.resolve(value);
+                    }
                 }
             });
             if (!reserved) return;
@@ -138,7 +154,7 @@ public class EnglishSpeechPlugin extends Plugin {
             };
             probes.put(id, finish); main.postDelayed(finish, 5000);
             try {
-                recognizer.checkRecognitionSupport(intent(), main::post, new RecognitionSupportCallback() {
+                recognizer.checkRecognitionSupport(intent(1), main::post, new RecognitionSupportCallback() {
                     @Override public void onSupportResult(RecognitionSupport support) {
                         Runnable owned = probes.remove(id);
                         if (owned == null) return;

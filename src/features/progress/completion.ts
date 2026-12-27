@@ -1,5 +1,5 @@
 import type { ExerciseAttempt } from '@/db/db';
-import type { Day, LocalizedText } from '@/content/schema';
+import type { Day, LocalizedText, ReadingSection } from '@/content/schema';
 import type { LoadedUnit } from '@/content/loader';
 import type { ExerciseResult } from './sessionResults';
 
@@ -64,6 +64,23 @@ export function dayExerciseIds(day: Day): string[] {
   return ids;
 }
 
+export function roleCallId(sectionId: string): string {
+  return `role-call:${sectionId}`;
+}
+
+export function roleCallAnchor(sectionId: string): string {
+  return `role-call-${sectionId}`;
+}
+
+export function requiredRoleCalls(day: Day): ReadingSection[] {
+  return day.sections.filter((section): section is ReadingSection =>
+    section.type === 'reading' && section.roleCall?.required === true);
+}
+
+export function dayActivityIds(day: Day): string[] {
+  return [...dayExerciseIds(day), ...requiredRoleCalls(day).map(section => roleCallId(section.id))];
+}
+
 export function solvedExerciseIds(attempts: ExerciseAttempt[]): Set<string> {
   const solved = new Set<string>();
   for (const a of attempts) if (a.correct) solved.add(a.exerciseId);
@@ -71,7 +88,7 @@ export function solvedExerciseIds(attempts: ExerciseAttempt[]): Set<string> {
 }
 
 export function dayProgress(day: Day, solved: Set<string>): DayProgress {
-  const ids = dayExerciseIds(day);
+  const ids = dayActivityIds(day);
   if (ids.length === 0) return { state: 'new', completed: 0, total: 0 };
   const completed = ids.filter((id) => solved.has(id)).length;
   const state: CompletionState =

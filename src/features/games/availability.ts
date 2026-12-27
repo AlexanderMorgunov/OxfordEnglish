@@ -5,15 +5,17 @@ import { API_BASE } from '@/features/account/config';
 import { captureAccountSessionOwner, subscribeAccountSessionStorage, useAccount } from '@/features/account/store';
 import { isNativePlatform } from '@/shared/lib/platform';
 
+const FeatureDecision = z.object({
+  allowed: z.boolean(),
+  androidAllowed: z.boolean().default(false),
+  revision: z.number().int().nonnegative(),
+});
 const FeatureResponse = z.object({
   version: z.literal(1),
   validForMs: z.number().int().positive().max(30_000),
   features: z.object({
-    games_catalog: z.object({
-      allowed: z.boolean(),
-      androidAllowed: z.boolean().default(false),
-      revision: z.number().int().nonnegative(),
-    }),
+    games_catalog: FeatureDecision,
+    telephoning_course: FeatureDecision.optional(),
   }),
 });
 
@@ -21,6 +23,11 @@ type Access = 'loading' | 'allowed' | 'denied' | 'error' | 'suspended' | 'sessio
 export const useGameAvailability = create<{ access: Access; epoch: number }>(() => ({
   access: 'loading', epoch: 0,
 }));
+export const useTelephoningAvailability = create<{ access: Access; epoch: number }>(() => ({
+  access: 'loading', epoch: 0,
+}));
+export const localTelephoningPreview = import.meta.env.DEV && __AI_CALL_LOCAL_PILOT__;
+const availabilityStores = [useGameAvailability, useTelephoningAvailability];
 const currentSession = () => {
   const { accountId, sessionRevision, status } = useAccount.getState();
   return JSON.stringify([accountId, sessionRevision, status]);
@@ -36,14 +43,14 @@ function clearExpiry() {
   clearTimeout(expiryTimer);
   expires = undefined;
 }
-function setAccess(access: Access) {
-  useGameAvailability.setState({ access });
+function setDecision(store: typeof useGameAvailability, access: Access) {
+  store.setState(previous => ({ access, epoch: previous.epoch + (access === 'denied' && previous.access !== 'denied' ? 1 : 0) }));
 }
 function reset(access: Access) {
   pending?.controller.abort();
   pending = undefined;
   clearExpiry();
-  useGameAvailability.setState((previous) => ({ access, epoch: previous.epoch + 1 }));
+  for (const store of availabilityStores) store.setState(previous => ({ access, epoch: previous.epoch + 1 }));
 }
 function finishRequest(controller: AbortController) {
   if (pending?.controller === controller) pending = undefined;
@@ -64,13 +71,19 @@ async function tokenWithin(signal: AbortSignal): Promise<string | null> {
   }
 }
 function expire() {
-  if (useGameAvailability.getState().access === 'allowed' && !gameAccessAllowed())
-    setAccess('suspended');
+  for (const store of availabilityStores) {
+    if (store.getState().access === 'allowed' && !accessAllowed(store)) setDecision(store, 'suspended');
+  }
 }
-export function gameAccessAllowed(): boolean {
-  return useGameAvailability.getState().access === 'allowed' &&
+function accessAllowed(store: typeof useGameAvailability): boolean {
+  return store.getState().access === 'allowed' &&
     session === currentSession() && sessionOwner?.() === true && expires !== undefined &&
     performance.now() < expires.monotonic && Date.now() < expires.wall;
+}
+export const gameAccessAllowed = () => accessAllowed(useGameAvailability);
+export const telephoningAccessAllowed = () => localTelephoningPreview || accessAllowed(useTelephoningAvailability);
+export function useTelephoningAllowed(): boolean {
+  return useTelephoningAvailability(() => telephoningAccessAllowed());
 }
 
 export function refreshGameAvailability(): Promise<void> {
@@ -88,7 +101,7 @@ export function refreshGameAvailability(): Promise<void> {
   if (!active || document.visibilityState === 'hidden') return Promise.resolve();
   if (pending) return pending.task;
   if (!API_BASE) {
-    setAccess('denied');
+    for (const store of availabilityStores) setDecision(store, 'denied');
     return Promise.resolve();
   }
   const controller = new AbortController();
@@ -116,21 +129,20 @@ export function refreshGameAvailability(): Promise<void> {
       const data = FeatureResponse.parse(await response.json());
       if (!current()) return;
       signal.throwIfAborted();
-      const game = data.features.games_catalog;
-      if (!(game.allowed && (!isNativePlatform() || game.androidAllowed))) {
-        if (useGameAvailability.getState().access !== 'denied') reset('denied');
-        return;
-      }
       const ttl = data.validForMs;
       clearExpiry();
       expires = { monotonic: performance.now() + ttl, wall: Date.now() + ttl };
       expiryTimer = setTimeout(expire, ttl);
-      setAccess('allowed');
+      const allowed = (entry: z.infer<typeof FeatureDecision> | undefined) => !!entry?.allowed && (!isNativePlatform() || entry.androidAllowed);
+      setDecision(useGameAvailability, allowed(data.features.games_catalog) ? 'allowed' : 'denied');
+      setDecision(useTelephoningAvailability, allowed(data.features.telephoning_course) ? 'allowed' : 'denied');
     } catch {
       if (!current()) return;
       expire();
-      const { access } = useGameAvailability.getState();
-      if (access === 'loading' || access === 'error') setAccess('error');
+      for (const store of availabilityStores) {
+        const { access } = store.getState();
+        if (access === 'loading' || access === 'error') setDecision(store, 'error');
+      }
     } finally {
       finishRequest(controller);
     }
@@ -140,7 +152,16 @@ export function refreshGameAvailability(): Promise<void> {
 }
 
 export function invalidateGameAvailability() {
-  reset('denied');
+  pending?.controller.abort();
+  pending = undefined;
+  setDecision(useGameAvailability, 'denied');
+  void refreshGameAvailability();
+}
+
+export function invalidateTelephoningAvailability() {
+  pending?.controller.abort();
+  pending = undefined;
+  setDecision(useTelephoningAvailability, 'denied');
   void refreshGameAvailability();
 }
 

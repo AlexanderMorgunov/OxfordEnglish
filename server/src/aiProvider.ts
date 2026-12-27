@@ -30,6 +30,7 @@ export function aiConfigured(): boolean {
 export type CompleteOpts = {
   temperature: number;
   maxTokens: number;
+  json?: boolean;
   signal?: AbortSignal;
   /** Only for the usage log — the upstream never sees it. */
   task?: string;
@@ -65,6 +66,7 @@ export const deepseekCompleter: Completer = async (messages, opts) => {
           max_tokens: opts.maxTokens,
           // DeepSeek rejects `reasoning_effort: none`; this is the form it accepts.
           thinking: { type: 'disabled' },
+          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal,
       });

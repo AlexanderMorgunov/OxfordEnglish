@@ -64,6 +64,11 @@ export function MatchExercise({ exercise, onSolved }: Props) {
         )
       }
     >
+      <p className="mb-3 text-sm leading-relaxed text-muted">
+        {ru
+          ? 'Сначала нажмите на вариант слева, затем на его пару справа.'
+          : 'Select an item on the left, then its match on the right.'}
+      </p>
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-2">
           {exercise.pairs.map((pair, i) => (

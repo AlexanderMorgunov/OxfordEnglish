@@ -87,6 +87,28 @@ test('word order preserves a partially built answer and resets for another data 
   expect(screen.getByRole('button', { name: 'I' })).not.toBeDisabled();
 });
 
+test('identical words can be selected in either order', async () => {
+  const exercise: Extract<Exercise, { type: 'order-words' }> = {
+    type: 'order-words', id: 'navigation.order.repeated', instruction: { en: 'Put in order.' }, tags: [],
+    tokens: ['Call', 'the', 'office', 'after', 'the', 'meeting.'], correctOrder: [0, 1, 2, 3, 4, 5],
+  };
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.999999);
+  try {
+    const onSolved = vi.fn();
+    render(<OrderWordsExercise exercise={exercise} onSolved={onSolved} />, { wrapper: MemoryRouter });
+    const articles = screen.getAllByRole('button', { name: 'the' });
+    await userEvent.click(screen.getByRole('button', { name: 'Call' }));
+    await userEvent.click(articles[1]!);
+    await userEvent.click(screen.getByRole('button', { name: 'office' }));
+    await userEvent.click(screen.getByRole('button', { name: 'after' }));
+    await userEvent.click(articles[0]!);
+    await userEvent.click(screen.getByRole('button', { name: 'meeting.' }));
+    expect(onSolved).toHaveBeenCalledOnce();
+  } finally {
+    random.mockRestore();
+  }
+});
+
 test('checkpoint sessions isolate answers and cannot rehydrate a previous owner', () => {
   const checkpoint = createSessionResults();
   const ui = <ExerciseSessionContext value={checkpoint}><GapFillExercise exercise={gap} /></ExerciseSessionContext>;

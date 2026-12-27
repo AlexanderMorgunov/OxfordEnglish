@@ -9,13 +9,15 @@ import java.util.LinkedHashSet;
 
 final class SpeechSession {
     interface Engine {
-        void start();
+        void start(int maxResults);
         void stop();
         void cancel();
         void destroy();
     }
     interface Factory { Engine create(boolean local, RecognitionListener listener); }
     interface Sink {
+        default int maxResults() { return 1; }
+        default void alternatives(ArrayList<String> other) {}
         void update(String phase, String preview);
         void complete(String text, String error);
     }
@@ -51,7 +53,7 @@ final class SpeechSession {
         session.phase = 1;
         try {
             session.engine = factory.create(session.local, listener(session));
-            session.engine.start();
+            session.engine.start(session.sink.maxResults());
         } catch (SecurityException error) { finish(session, null, "permission"); }
         catch (RuntimeException error) { finish(session, null, "failed"); }
     }
@@ -126,7 +128,17 @@ final class SpeechSession {
                 if (active == session) session.sink.update(null, first(results));
             }
             @Override public void onResults(Bundle results) {
+                if (active != session) return;
                 String text = first(results);
+                if (!text.isEmpty() && session.sink.maxResults() > 1) {
+                    ArrayList<String> values = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    ArrayList<String> other = new ArrayList<>();
+                    for (int i = 1; i < Math.min(values.size(), session.sink.maxResults()); i++) {
+                        String candidate = values.get(i);
+                        if (candidate != null && !candidate.trim().isEmpty()) other.add(candidate.trim());
+                    }
+                    session.sink.alternatives(other);
+                }
                 finish(session, text, text.isEmpty() ? "empty" : null);
             }
             @Override public void onError(int error) { finish(session, null, errorCode(error)); }

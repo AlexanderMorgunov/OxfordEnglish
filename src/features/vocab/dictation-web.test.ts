@@ -14,6 +14,56 @@ class Recognition implements WebRecognizer {
   constructor() { Recognition.instances.push(this); }
 }
 const signal = () => new AbortController().signal;
+test('a pause in a call keeps the same session open until the full reply is final', async () => {
+  const reply = "Hi Eli it's Joe are you at the hall";
+  const session = startWebDictation('system', vi.fn(), vi.fn(), 'dictation', text => text === reply);
+  const engine = Recognition.instances.at(-1)!;
+  engine.onstart?.();
+  const first = { isFinal: true, 0: { transcript: "Hi Eli it's Joe are you" } };
+  const last = { isFinal: false, 0: { transcript: ' at the hall' } };
+  engine.onresult?.({ results: [first] });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(engine.continuous).toBe(true);
+  engine.onresult?.({ results: [first, last] });
+  expect(engine.stop).not.toHaveBeenCalled();
+  engine.onresult?.({ results: [first, { ...last, isFinal: true }] });
+  expect(engine.stop).toHaveBeenCalledOnce();
+  engine.onend?.();
+  await expect(session.result).resolves.toBe(reply);
+});
+test('silence after a confirmed call fragment preserves only final words', async () => {
+  const session = startWebDictation('system', vi.fn(), vi.fn(), 'dictation', () => false);
+  const engine = Recognition.instances.at(-1)!;
+  engine.onstart?.();
+  engine.onresult?.({ results: [
+    { isFinal: true, 0: { transcript: 'Hi Eli' } }, { isFinal: false, 0: { transcript: 'is' } },
+  ] });
+  engine.onerror?.({ error: 'no-speech' });
+  engine.onend?.();
+  await expect(session.result).resolves.toBe('Hi Eli');
+});
+test('an interim match or missing final alternative does not turn home into hall', async () => {
+  const session = startWebDictation('system', vi.fn(), vi.fn(), 'dictation', text => text === 'the hall');
+  const engine = Recognition.instances.at(-1)!;
+  engine.onresult?.({ results: [{ isFinal: false, 0: { transcript: 'the hall' } }] });
+  engine.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'the home' }, 1: { transcript: 'the hole' } }] });
+  engine.onend?.();
+  await expect(session.result).resolves.toBe('the home');
+});
+test('in a call checks only final hypotheses, including an alternative in a later segment', async () => {
+  const match = vi.fn((text: string) => text === "Hi Eli it's Joe are you at the hall");
+  const session = startWebDictation('system', vi.fn(), vi.fn(), 'dictation', match);
+  const engine = Recognition.instances.at(-1)!;
+  expect(engine.maxAlternatives).toBe(3);
+  engine.onresult?.({ results: [{ isFinal: false, 0: { transcript: "Hi Eli it's Joe are you at the hall" } }] });
+  expect(match).not.toHaveBeenCalled();
+  engine.onresult?.({ results: [
+    { isFinal: true, 0: { transcript: "Hi Eli it's Joe" } },
+    { isFinal: true, 0: { transcript: 'are you at the home' }, 1: { transcript: 'are you at the hall' } },
+  ] });
+  engine.onend?.();
+  await expect(session.result).resolves.toBe("Hi Eli it's Joe are you at the hall");
+});
 beforeEach(() => {
   Recognition.instances = []; Recognition.available.mockReset().mockResolvedValue('available'); Recognition.install.mockReset().mockResolvedValue(true);
   vi.stubGlobal('SpeechRecognition', Recognition); vi.stubGlobal('isSecureContext', true); vi.useFakeTimers();
