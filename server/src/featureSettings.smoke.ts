@@ -60,11 +60,13 @@ async function checkAccess(token: string | undefined, allowed: boolean, androidA
   assert.equal(JSON.stringify(value).includes(owner), false);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   const catalog = await request('/games/catalog', token);
-  assert.equal(catalog.status, allowed ? 200 : 403);
+  assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'private, no-store');
   const vary = catalog.headers.get('vary')?.toLowerCase().split(',').map((part) => part.trim());
   assert(vary?.includes('origin') && vary.includes('authorization'));
-  assert.equal(JSON.stringify(await catalog.json()).includes('https://game.example/'), allowed);
+  assert.equal(JSON.stringify(await catalog.json()).includes('https://game.example/'), true);
+  const launch = await request('/games/demo/access', token, 'POST', { resourceId: 'free' });
+  assert.equal(launch.status, allowed ? 200 : 403);
 }
 
 assert.equal(FeatureSettingsSchema.parse({

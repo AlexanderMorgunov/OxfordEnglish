@@ -17,6 +17,7 @@ export type GameMethods = {
     input: { expanded: boolean };
     output: { expanded: boolean };
   };
+  'navigation.exit': { input: null; output: null };
   'save.load': { input: { slotId: string }; output: Save | null };
   'save.write': {
     input: {

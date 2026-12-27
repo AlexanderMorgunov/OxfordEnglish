@@ -10,11 +10,12 @@ interface RuntimeEvent {
 
 interface GameRuntimePlugin {
   open(options: Pick<GameManifest, 'gameId' | 'releaseId' | 'entryUrl'> & {
-    session: string; locale: 'ru' | 'en'; visible: boolean;
+    session: string; visible: boolean;
   }): Promise<void>;
   close(options: { session: string }): Promise<void>;
   show(options: { session: string; visible: boolean }): Promise<void>;
   send(options: { session: string; payload: string }): Promise<void>;
+  setExpanded(options: { session: string; expanded: boolean }): Promise<{ expanded: boolean }>;
   addListener(name: 'gameEvent', listener: (event: RuntimeEvent) => void): Promise<PluginListenerHandle>;
 }
 
@@ -31,7 +32,6 @@ export function nativeGameSupported(game: GameManifest): boolean {
 
 export function nativeGameTransport(
   game: GameManifest,
-  locale: 'ru' | 'en',
   visible: boolean,
   onBack: () => void,
   onForeground: (active: boolean) => void,
@@ -75,7 +75,7 @@ export function nativeGameTransport(
           }
           subscription = listener;
           await runtime.open({
-            session, gameId: game.gameId, releaseId: game.releaseId, entryUrl: game.entryUrl, locale, visible: show,
+            session, gameId: game.gameId, releaseId: game.releaseId, entryUrl: game.entryUrl, visible: show,
           });
           opened = true;
           if (disposed) await runtime.close({ session });
@@ -91,6 +91,9 @@ export function nativeGameTransport(
   };
   return {
     ...transport,
+    setExpanded(expanded: boolean) {
+      return runtime.setExpanded({ session, expanded });
+    },
     show(visibleNow: boolean) {
       show = visibleNow;
       if (opened && !disposed)

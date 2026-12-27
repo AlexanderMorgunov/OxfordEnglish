@@ -26,15 +26,6 @@ export function gameRoutes(
       onError: (c) => c.json({ error: { code: 'input_too_large' } }, 413),
     })
   );
-  app.use('/v1/games/*', async (c, next) => {
-    if (c.req.method === 'GET' && /^\/v1\/games\/[^/]+\/saves\/[^/]+$/.test(c.req.path))
-      return next();
-    const decision = await gameDecision(c, rollout);
-    if (decision.status !== 200) return c.json({ error: { code: decision.code } }, decision.status);
-    if (!decision.allowed) return c.json({ error: { code: 'feature_unavailable' } }, 403);
-    c.set('gameClaims', decision.claims);
-    await next();
-  });
   app.get('/v1/games/catalog', (c) =>
     c.json({
       version: 1,
@@ -44,6 +35,15 @@ export function gameRoutes(
       })),
     })
   );
+  app.use('/v1/games/*', async (c, next) => {
+    if (c.req.method === 'GET' && /^\/v1\/games\/[^/]+\/saves\/[^/]+$/.test(c.req.path))
+      return next();
+    const decision = await gameDecision(c, rollout);
+    if (decision.status !== 200) return c.json({ error: { code: decision.code } }, decision.status);
+    if (!decision.allowed) return c.json({ error: { code: 'feature_unavailable' } }, 403);
+    c.set('gameClaims', decision.claims);
+    await next();
+  });
   app.post('/v1/games/:gameId/asset', async (c) => {
     c.header('Cache-Control', 'no-store');
     const game = catalog.find((g) => g.gameId === c.req.param('gameId'));

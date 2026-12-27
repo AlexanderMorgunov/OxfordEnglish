@@ -33,6 +33,8 @@ export function GamesPage() {
   const { access, epoch } = useGameAvailability();
   const developer = import.meta.env.DEV && gameId === 'integration-demo' &&
     ['localhost', '127.0.0.1'].includes(location.hostname);
+  const browsing = pathname !== '/games/submit' && (!gameId || pathname.endsWith('/about'));
+  if (browsing) return <GamesContent key={pathname} developer={developer} suspended={false} />;
   if (developer || access === 'allowed' || access === 'suspended')
     return <GamesContent key={`${pathname}:${epoch}`} developer={developer} suspended={!developer && access === 'suspended'} />;
   if (access === 'loading')

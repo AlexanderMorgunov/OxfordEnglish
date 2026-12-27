@@ -108,6 +108,7 @@ export const RequestSchema = z
       'translation.open',
       'learning.report',
       'view.set',
+      'navigation.exit',
     ]),
     payload: z.unknown(),
   })
@@ -127,4 +128,5 @@ export const capabilities = [
   'learning.report.v1',
   'activity.v1',
   'view.window.v1',
+  'navigation.exit.v1',
 ];
