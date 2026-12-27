@@ -1,15 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import type { FocusEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useUiLang } from '@/features/i18n/uiLang';
 import { AppIcon } from '@/shared/ui/AppIcon';
 import { OnboardingHelp } from '@/features/onboarding/OnboardingHelp';
 import mark from '@/assets/brand/dayenglish-mark.svg';
 import { NAVIGATION_INSETS_EVENT } from '@/shared/lib/navigation-insets';
+import { useGameAvailability } from '@/features/games/availability';
 import { useAnnouncements } from '@/features/announcements/model';
 import { NavMore } from './NavMore';
 import { NavigationLink } from './NavigationLink';
 import { focusNavigationControl } from './navigation-focus';
 import {
+  GRAMMAR,
+  GAMES,
   PRIMARY,
   SECONDARY,
   navigationContext,
@@ -17,6 +21,8 @@ import {
 } from './navigation';
 import type { NavigationLayout } from './navigation';
 import './navigation.css';
+
+const MOBILE_BREAKPOINT = 768;
 
 function Brand() {
   return (
@@ -32,19 +38,34 @@ function Brand() {
 }
 
 export function AppHeader() {
+  const gamesAllowed = useGameAvailability((state) => state.access === 'allowed');
   const hasAnnouncements = useAnnouncements().length > 0;
   const ru = useUiLang((s) => s.lang) === 'ru';
   const location = useLocation();
   const current = navigationContext(location.pathname, location.search);
-  const [layout, setLayout] = useState<NavigationLayout>('stacked');
-  const [wideProgress, setWideProgress] = useState(true);
-  const progressRef = useRef(true);
-  const layoutRef = useRef(layout);
+  const [navigation, setNavigation] = useState<{
+    layout: NavigationLayout;
+    mobile: boolean;
+  }>({ layout: 'stacked', mobile: false });
+  const { layout, mobile } = navigation;
+  const navigationRef = useRef(navigation);
   const header = useRef<HTMLElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLElement>(null);
   const measure = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
+  const focusedGame = useRef<HTMLElement | null>(null);
+  const trackPrimaryFocus = (event: FocusEvent<HTMLElement>) => {
+    focusedGame.current =
+      event.target.dataset.navDestination === '/games' ? event.target : null;
+  };
+  const clearPrimaryFocus = () => {
+    focusedGame.current = null;
+  };
+  const primary = PRIMARY.filter(
+    (item) =>
+      (item.to !== '/games' || gamesAllowed) && (!mobile || (item !== GRAMMAR && item !== GAMES))
+  );
 
   useLayoutEffect(() => {
     const container = bar.current,
@@ -54,7 +75,7 @@ export function AppHeader() {
     let alive = true;
     const publish = () => {
       const top =
-        layoutRef.current === 'stacked'
+        navigationRef.current.layout === 'stacked'
           ? 0
           : Math.ceil(header.current?.getBoundingClientRect().height ?? 0);
       const low = Math.ceil(
@@ -86,21 +107,18 @@ export function AppHeader() {
         probes.children,
         (e) => e.getBoundingClientRect().width
       );
-      const allRequired =
-        (sizes[0] ?? 0) + (sizes[1] ?? 0) + (sizes[2] ?? 0) + 48;
-      const progressProbe = probes.children[1]?.lastElementChild;
-      const progressWidth =
-        (progressProbe?.getBoundingClientRect().width ?? 0) +
-        (parseFloat(getComputedStyle(probes.children[1]!).columnGap) || 0);
-      const nextProgress = allRequired <= available;
-      const next = navigationLayout({
+      const nextLayout = navigationLayout({
         width,
         height: window.visualViewport?.height ?? innerHeight,
         available,
-        required: nextProgress ? allRequired : allRequired - progressWidth,
-        labelWidth: sizes[3] ?? 0,
+        required: (sizes[0] ?? 0) + (sizes[1] ?? 0) + (sizes[2] ?? 0) + 48,
+        bottomRequired: sizes[3] ?? 0,
       });
-      if (next !== layoutRef.current || nextProgress !== progressRef.current) {
+      const nextMobile = width < MOBILE_BREAKPOINT;
+      if (
+        nextLayout !== navigationRef.current.layout ||
+        nextMobile !== navigationRef.current.mobile
+      ) {
         const focused = document.activeElement;
         if (
           focused instanceof HTMLElement &&
@@ -110,10 +128,9 @@ export function AppHeader() {
           pendingFocus.current =
             focused.closest<HTMLElement>('[data-nav-destination]')?.dataset
               .navDestination ?? 'trigger';
-        layoutRef.current = next;
-        progressRef.current = nextProgress;
-        setWideProgress(nextProgress);
-        setLayout(next);
+        const next = { layout: nextLayout, mobile: nextMobile };
+        navigationRef.current = next;
+        setNavigation(next);
       }
       publish();
     };
@@ -145,10 +162,17 @@ export function AppHeader() {
       window.visualViewport?.removeEventListener('resize', schedule);
       document.fonts?.removeEventListener('loadingdone', schedule);
     };
-  }, [ru, layout]);
+  }, [ru, navigation, gamesAllowed]);
 
   useLayoutEffect(() => {
-    const to = pendingFocus.current;
+    const gameLinkRemoved =
+      focusedGame.current && !focusedGame.current.isConnected;
+    if (gameLinkRemoved) focusedGame.current = null;
+    const to =
+      pendingFocus.current ??
+      (gameLinkRemoved && document.activeElement === document.body
+        ? 'trigger'
+        : null);
     if (!to) return;
     const links = [
       ...(header.current?.querySelectorAll<HTMLElement>(
@@ -163,15 +187,14 @@ export function AppHeader() {
       header.current?.querySelector<HTMLElement>('[data-nav-trigger]');
     focusNavigationControl(target);
     pendingFocus.current = null;
-  }, [layout, wideProgress]);
+  }, [navigation, gamesAllowed]);
 
-  const progress = SECONDARY.find((item) => item.to === '/progress')!;
   const settings = SECONDARY.find((item) => item.to === '/settings')!;
   const wide = layout === 'wide';
-  const items = SECONDARY.filter(
+  const items = (mobile ? [GRAMMAR, ...(gamesAllowed ? [GAMES] : []), ...SECONDARY] : SECONDARY).filter(
     (item) =>
       (item.to !== '/updates' || hasAnnouncements) &&
-      (!wide || (item.to !== settings.to && (item.to !== progress.to || !wideProgress)))
+      (!wide || item.to !== settings.to)
   );
   return (
     <>
@@ -189,8 +212,10 @@ export function AppHeader() {
             <nav
               className="app-nav-primary"
               aria-label={ru ? 'Основная навигация' : 'Main navigation'}
+              onFocus={trackPrimaryFocus}
+              onBlur={clearPrimaryFocus}
             >
-              {(wideProgress ? [...PRIMARY, progress] : PRIMARY).map((item) => (
+              {primary.map((item) => (
                 <NavigationLink
                   key={item.to}
                   item={item}
@@ -216,7 +241,7 @@ export function AppHeader() {
             <NavMore
               key={layout}
               items={items}
-              primary={layout === 'stacked' ? PRIMARY : []}
+              primary={layout === 'stacked' ? primary : []}
               layout={layout}
               current={current}
               ru={ru}
@@ -230,8 +255,10 @@ export function AppHeader() {
           ref={bottom}
           className="app-nav-bottom"
           aria-label={ru ? 'Основная навигация' : 'Main navigation'}
+          onFocus={trackPrimaryFocus}
+          onBlur={clearPrimaryFocus}
         >
-          {PRIMARY.map((item) => (
+          {primary.map((item) => (
             <NavigationLink
               key={item.to}
               item={item}
@@ -246,7 +273,7 @@ export function AppHeader() {
           <Brand />
         </span>
         <div className="app-nav-primary">
-          {[...PRIMARY, progress].map((item) => (
+          {primary.map((item) => (
             <span className="app-nav-probe-link" key={item.to}>
               <AppIcon name={item.icon} />
               <span>{ru ? item.ru : item.en}</span>
@@ -264,7 +291,7 @@ export function AppHeader() {
           <OnboardingHelp probe />
         </div>
         <span className="app-nav-label-probe">
-          {PRIMARY.map((item) => (
+          {primary.map((item) => (
             <span key={item.to}>{ru ? item.ru : item.en}</span>
           ))}
         </span>

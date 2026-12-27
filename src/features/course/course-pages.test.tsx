@@ -34,7 +34,7 @@ const ready = {
   due: 0,
   retry: vi.fn(),
 };
-function App({ start = '/' }: { start?: string }) {
+function App({ start = '/?unit=' }: { start?: string }) {
   return (
     <MemoryRouter initialEntries={[start]}>
       <Routes>
@@ -163,7 +163,7 @@ test('desktop active day opens immediately; selecting another day previews it be
     fireEvent.click(screen.getByRole('link', { name: /Back to topic days/ }));
     fireEvent.click(screen.getByRole('button', { name: /Day 2\s*Day b/ }));
     expect(
-      screen.getByRole('heading', { name: 'Today', level: 1 })
+      screen.getByRole('heading', { name: 'Topic days', level: 1 })
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Day b', level: 3 })

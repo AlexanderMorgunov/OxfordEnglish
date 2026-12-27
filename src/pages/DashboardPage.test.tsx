@@ -9,5 +9,5 @@ test('dashboard renders Today while the course loads', () => {
     </MemoryRouter>
   );
   expect(screen.getByRole('heading', { name: 'Today', level: 1 })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /full course/i })).toHaveAttribute('href', '/syllabus');
+  expect(screen.getByRole('link', { name: /course programme/i })).toHaveAttribute('href', '/syllabus');
 });

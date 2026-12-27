@@ -8,6 +8,7 @@ import { DashboardPage } from '@/pages/DashboardPage';
 // settings, vocabulary, etc. Named exports are mapped to the default a lazy chunk expects.
 const PlacementPage = lazyPage(() => import('@/pages/PlacementPage').then((m) => ({ default: m.PlacementPage })));
 const CourseOverviewPage = lazyPage(() => import('@/pages/CourseOverviewPage').then((m) => ({ default: m.CourseOverviewPage })));
+const CoursesPage = lazyPage(() => import('@/pages/CoursesPage').then((m) => ({ default: m.CoursesPage })));
 const DayPage = lazyPage(() => import('@/pages/DayPage').then((m) => ({ default: m.DayPage })));
 const GrammarIndexPage = lazyPage(() => import('@/pages/GrammarReferencePage').then((m) => ({ default: m.GrammarIndexPage })));
 const GrammarArticlePage = lazyPage(() => import('@/pages/GrammarReferencePage').then((m) => ({ default: m.GrammarArticlePage })));
@@ -39,6 +40,7 @@ const AnnouncementsPage = lazyPage(() => import('@/pages/AnnouncementsPage').the
 
 const routes: RouteObject[] = [
   { path: '/', element: <DashboardPage /> },
+  { path: '/courses', element: <CoursesPage /> },
   { path: '/syllabus', element: <CourseOverviewPage /> },
   { path: '/about', element: <AboutPage /> },
   { path: '/android', element: <AndroidAppPage /> },

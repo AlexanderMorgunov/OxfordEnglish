@@ -74,14 +74,14 @@ export function CourseToday() {
       ref={root}
       className="course-page"
       data-onboarding-ready={ready}
-      aria-label={ru ? 'Сегодня' : 'Today'}
+      aria-label={ru ? 'Дни темы' : 'Topic days'}
       onClickCapture={capture}
     >
       <BackToReader />
       <ExpiryNotice ru={ru} />
       <div className="course-page-title">
         <div>
-          <h1 tabIndex={-1}>{ru ? 'Сегодня' : 'Today'}</h1>
+          <h1 tabIndex={-1}>{ru ? 'Дни темы' : 'Topic days'}</h1>
           <p>{ru ? 'Английский, день за днём.' : 'English, day by day.'}</p>
         </div>
         <Link
