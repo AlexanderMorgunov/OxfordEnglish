@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { Day, LocalizedText } from '@/content/schema';
 import { useSessionResults } from '@/features/progress/sessionResults';
-import { dayExercises } from '@/features/progress/completion';
+import { dayExercises, requiredRoleCalls, roleCallAnchor, roleCallId } from '@/features/progress/completion';
 import { track } from '@/features/analytics/analytics';
 import { useUiLang, tr } from '@/features/i18n/uiLang';
 import { Card, PixelImage, ProgressBar } from '@/shared/ui';
@@ -20,6 +20,7 @@ type Props = {
   checkpointUnitId?: string | null;
   levelExitId?: string | null;
   onRedo?: () => void;
+  requireCorrectAnswers?: boolean;
 };
 
 const nextClass =
@@ -27,14 +28,19 @@ const nextClass =
   'tracking-[0.02em] bg-teal text-on-accent font-semibold transition-[opacity,scale] duration-150 ' +
   'hover:opacity-90 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal';
 
-export function DaySummary({ day, next, checkpointUnitId, levelExitId, onRedo }: Props) {
+export function DaySummary({ day, next, checkpointUnitId, levelExitId, onRedo, requireCorrectAnswers }: Props) {
   const ru = useUiLang((s) => s.lang) === 'ru';
   const results = useSessionResults((s) => s.results);
   const exercises = dayExercises(day);
   const total = exercises.length;
 
   const attempted = exercises.filter((e) => results[e.id]);
-  const done = total > 0 && attempted.length === total;
+  const calls = requiredRoleCalls(day);
+  const pendingCall = calls.find(section => !results[roleCallId(section.id)]?.solved);
+  const completed = requireCorrectAnswers || calls.length > 0
+    ? exercises.filter(e => results[e.id]?.solved).length
+    : attempted.length;
+  const done = total + calls.length > 0 && completed === total && !pendingCall;
   const firstTry = attempted.filter((e) => results[e.id]?.firstCorrect).length;
   const missed = attempted.filter((e) => results[e.id] && !results[e.id]!.firstCorrect);
   const reviewTags = [...new Set(missed.flatMap((e) => results[e.id]?.tags ?? []))];
@@ -48,10 +54,10 @@ export function DaySummary({ day, next, checkpointUnitId, levelExitId, onRedo }:
     }
   }, [done, day.id, firstTry, total]);
 
-  if (total === 0) return null;
+  if (total + calls.length === 0) return null;
 
   return (
-    <Card className={done ? 'border-teal-dim' : ''}>
+    <Card id="day-summary" tabIndex={-1} className={`scroll-mt-24 ${done ? 'border-teal-dim' : ''}`}>
       <div className="mb-3.5 flex items-center gap-2.5">
         {done && <PixelImage src="/assets/pixel/ui/complete.png" alt="" className="h-8 w-8 shrink-0" />}
         <p className="eyebrow">
@@ -59,11 +65,24 @@ export function DaySummary({ day, next, checkpointUnitId, levelExitId, onRedo }:
         </p>
       </div>
 
-      <ProgressBar
-        value={attempted.length}
+      {total > 0 && <ProgressBar
+        value={completed}
         max={exercises.length}
         label={ru ? 'упражнения' : 'exercises'}
-      />
+      />}
+
+      {calls.map(section => {
+        const passed = results[roleCallId(section.id)]?.solved;
+        return <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-sm" key={section.id}>
+          <span>{ru ? 'Телефонный звонок' : 'Phone call'}</span>
+          <span role="status" className={passed ? 'font-semibold text-teal' : 'font-semibold text-amber'}>
+            {passed ? ru ? '✓ Пройден' : '✓ Passed' : ru ? 'Не пройден' : 'Not passed'}
+          </span>
+        </div>;
+      })}
+      {pendingCall && completed === total && <p className="mt-3 text-sm text-muted">
+        {ru ? 'Остался звонок. Пройдите его сейчас или вернитесь позже.' : 'The call is still required. Complete it now or return later.'}
+      </p>}
 
       <p className="mt-4 text-sm text-muted">
         {ru ? 'С первой попытки: ' : 'First try: '}
@@ -127,12 +146,15 @@ export function DaySummary({ day, next, checkpointUnitId, levelExitId, onRedo }:
       )}
 
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-5">
+        {pendingCall && <a href={`#${roleCallAnchor(pendingCall.id)}`} className={nextClass}>
+          {ru ? 'Пройти звонок' : 'Complete the call'}
+        </a>}
         {next ? (
-          <Link to={`/course/${next.unitId}/day/${next.dayId}`} className={nextClass}>
+          <Link to={`/course/${next.unitId}/day/${next.dayId}`} className={pendingCall ? 'inline-flex min-h-11 items-center px-2 text-sm text-teal hover:underline' : nextClass}>
             {ru ? 'Следующий день →' : 'Next day →'}
           </Link>
         ) : (
-          <Link to="/" className={nextClass}>
+          <Link to="/" className={pendingCall ? 'inline-flex min-h-11 items-center px-2 text-sm text-teal hover:underline' : nextClass}>
             {ru ? 'На главную →' : 'To dashboard →'}
           </Link>
         )}

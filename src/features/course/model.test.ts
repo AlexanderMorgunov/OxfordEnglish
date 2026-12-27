@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { telephoningFixture } from '@/test/telephoningFixture';
+import { dayExerciseIds, dayProgress, requiredRoleCalls, roleCallId, unitProgress } from '@/features/progress/completion';
 import {
   courseAttempt,
   courseDay,
@@ -93,6 +95,30 @@ describe('course progress and continuation', () => {
       [2, 2],
       [1, 1],
     ]);
+  });
+
+  test('a telephoning day and unit require the completed calls as well as solved exercises', () => {
+    const days = ['01', '02', '03'].map(number => telephoningFixture(`tel-01.d${number}`));
+    const unit = courseUnit('tel-01', days);
+    const solved = new Set(days.flatMap(dayExerciseIds));
+    expect(dayProgress(days[0]!, solved).state).toBe('in-progress');
+    expect(dayProgress(days[2]!, solved).state).toBe('in-progress');
+    expect(unitProgress(unit, solved).doneDays).toBe(0);
+    for (const section of requiredRoleCalls(days[0]!)) solved.add(roleCallId(section.id));
+    expect(unitProgress(unit, solved).doneDays).toBe(1);
+    for (const section of requiredRoleCalls(days[1]!)) solved.add(roleCallId(section.id));
+    expect(unitProgress(unit, solved).doneDays).toBe(2);
+    for (const section of requiredRoleCalls(days[2]!)) solved.add(roleCallId(section.id));
+    expect(unitProgress(unit, solved).state).toBe('done');
+    for (const id of ['tel-02.d03', 'tel-03.d03']) {
+      const reviewDay = telephoningFixture(id);
+      const reviewSolved = new Set(dayExerciseIds(reviewDay));
+      expect(dayProgress(reviewDay, reviewSolved).state).toBe('in-progress');
+      for (const section of requiredRoleCalls(reviewDay)) reviewSolved.add(roleCallId(section.id));
+      expect(dayProgress(reviewDay, reviewSolved).state).toBe('done');
+    }
+    const noCallDay = courseDay('no-call');
+    expect(dayProgress(noCallDay, new Set(dayExerciseIds(noCallDay))).state).toBe('done');
   });
   test('empty topics and unscored materials are never completed by 0/0', () => {
     const empty = courseModel(

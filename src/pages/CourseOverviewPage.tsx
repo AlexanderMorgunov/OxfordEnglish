@@ -8,6 +8,9 @@ import {
   subscribeDataScope,
 } from '@/features/account/dataScope';
 import { BackToReader } from '@/features/reader/BackToReader';
+import { TelephoningOverview } from '@/features/course/TelephoningOverview';
+import { TelephoningGate } from '@/features/course/TelephoningGate';
+import { useTelephoningAllowed } from '@/features/games/availability';
 import { CourseResume } from '@/features/course/CourseResume';
 import { countLabel, unitLevel } from '@/features/course/model';
 import type { CourseLevel } from '@/features/course/model';
@@ -64,11 +67,13 @@ const levelCopy: Record<
 
 export function CourseOverviewPage() {
   const owner = useSyncExternalStore(subscribeDataScope, getDataOwnerRevision);
-  return <CourseOverview key={owner} />;
+  const specialist = useSearchParams()[0].get('course') === 'telephoning';
+  return specialist ? <TelephoningGate><TelephoningOverview key={owner} /></TelephoningGate> : <CourseOverview key={owner} />;
 }
 
 function CourseOverview() {
   const { status, pack, model, progress, learner, lang, ru } = useCourseData();
+  const telephoningAllowed = useTelephoningAllowed();
   const expanded = useCourseNavigation((s) => s.expanded);
   const root = useRef<HTMLElement>(null);
   const fromReader = useSearchParams()[0].get('from') === 'reader';
@@ -101,6 +106,7 @@ function CourseOverview() {
       >
         ← {ru ? 'К «Сегодня»' : 'Back to Today'}
       </Link>
+      {telephoningAllowed && <Link className="course-button course-quiet" to="/syllabus?course=telephoning">English for Telephoning</Link>}
       <div className="course-page-title">
         <div>
           <h1 tabIndex={-1}>{ru ? 'Весь курс' : 'Full course'}</h1>

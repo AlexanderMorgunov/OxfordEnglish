@@ -6,6 +6,18 @@ vi.mock('./speech', () => ({ speechEngine: () => engine }));
 const pause = vi.fn(), play = vi.fn(async () => {});
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('Audio', class { pause = pause; play = play; currentTime = 0; playbackRate = 1; }); });
 afterEach(() => vi.unstubAllGlobals());
+test.each(['AbortError', 'NotAllowedError'])('a rejected play request handles %s without losing the next replay', async name => {
+  const el = document.createElement('audio');
+  const error = vi.fn();
+  el.addEventListener('error', error);
+  el.pause = vi.fn();
+  el.play = vi.fn().mockRejectedValueOnce(new DOMException('play failed', name)).mockResolvedValue(undefined);
+  resumeExclusive(el);
+  await Promise.resolve();
+  expect(error).toHaveBeenCalledTimes(name === 'AbortError' ? 0 : 1);
+  resumeExclusive(el);
+  expect(el.play).toHaveBeenCalledTimes(2);
+});
 test('input preparation stops owned clip and awaits native acknowledgment; stale passage chunk cannot restart output', async () => {
   speakPassage('First sentence. Second sentence.'); const end = engine.speak.mock.calls.at(-1)?.[1].onEnd as (() => void);
   playClip('/owned.wav'); await prepareAudioInput();

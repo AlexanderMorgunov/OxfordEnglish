@@ -4,7 +4,49 @@ Separate **Hono/Node** service for username/password and legacy-key accounts, cr
 book-file storage, trial/Pro entitlements, Robokassa checkout, managed AI,
 TOTP/backup-code recovery, and the owner's admin surface. Production architecture:
 Yandex Serverless Containers + API Gateway, YDB, Object Storage, and Lockbox.
-This is no longer the original auth-only skeleton.
+
+English for Telephoning is closed by default. The existing `/admin` feature
+settings control `telephoning_course` independently of the games catalogue.
+Prepare the private release with `npx tsx scripts/prepare-telephoning-release.ts`
+from the repository root. Keep the authored pack, extended scenario catalogue
+in `server/third-party/telephoning/`, and release artifacts outside public Git.
+Upload the prepared bundle and media beneath `english-for-telephoning/` in a
+dedicated private Object Storage bucket. Set `TELEPHONING_S3_BUCKET` and
+`TELEPHONING_ENABLED=true` on the API only after the bucket and full private
+catalogue are ready. Configure the bucket CORS for the intended application
+origins and keep anonymous access disabled. The public web build excludes the
+pack. The private preview requires connectivity and uses short-lived signed
+downloads (two minutes for the bundle, 45 minutes for lesson media).
+
+The adaptive telephoning call is additionally gated by the same rollout.
+Apply the additive `ai_call_data` migration before enabling it in a real API.
+Set `AI_CALL_ENABLED=true`,
+`DEEPSEEK_API_KEY`, `ELEVENLABS_API_KEY`, and optionally `ELEVENLABS_PROXY_URL`
+on the API, with `VITE_AI_CALL_ENABLED=true` in the client. The API verifies the
+account's trial/Pro entitlement and charges its AI quota. Session state, operation
+leases, audio, translations and review are shared via YDB and expire after 45 minutes.
+The first successful turn includes the review cost (six AI units); subsequent turns
+cost four, translations one. The review remains available if the subscription expires
+during the call. Set both `AI_CALL_VOICE_MONTHLY_CHARS` (all accounts combined) and
+`AI_CALL_VOICE_ACCOUNT_MONTHLY_CHARS` (per account) to positive, provisioned character
+limits. These are calendar-month application budgets in UTC, independent of the
+ElevenLabs billing date; synthesis is reserved against both before contacting ElevenLabs.
+Missing production limits keep the call unavailable. Local in-memory defaults are 30,000
+and 3,000 characters, respectively. Account deletion purges private calls and personal
+usage; the aggregate voice budget contains only a count.
+For an independently running managed HTTP proxy, set the pinned Lockbox
+references ELEVENLABS_XRAY_SECRET_ID and ELEVENLABS_XRAY_SECRET_VERSION,
+with ELEVENLABS_PROXY_URL=http://127.0.0.1:10809. Grant the API service account
+access to the secret payload containing XRAY_CONFIG. The API starts the bundled
+proxy before constructing the app. Configure network credentials in Lockbox only.
+Use TELEPHONING_VOICE_SELF_TEST=true exclusively on a private IAM-invoked
+preflight container to confirm actual speech generation before opening the rollout.
+For local UI testing, `AI_CALL_LOCAL_PILOT=true` in the root `.env.local` connects
+Vite to the existing loopback pilot on port 4202. This switch is development-only.
+The in-memory loopback backend needs `TELEPHONING_LOCAL_PREVIEW=true` for that
+pilot; this override cannot grant access in production.
+For a full local API test, turn it off and point `VITE_API_BASE` to the loopback Hono
+server with test-only accounts and the private rollout settings. No YDB credentials are needed.
 
 Project conventions and invariants: [../AGENTS.md](../AGENTS.md) and
 [AGENTS.md](AGENTS.md). Detailed design/deployment plans are local and ignored:
@@ -58,8 +100,10 @@ In-process rollout coverage: `npx tsx src/featureSettings.smoke.ts`.
 
 Private chapter downloads additionally require `GAMES_S3_BUCKET`, existing S3
 credentials and origin-specific bucket CORS. See the [SDK integration guide](../packages/game-sdk/README.md)
-for the registry schema, signed URL constraints, deployment prerequisites and
-current browser-only boundaries. In-process coverage: `npx tsx src/games.smoke.ts`.
+for the registry schema, signed URL constraints and deployment prerequisites.
+An Android rollout can expose the catalogue, but native play also requires the
+`GameRuntime` plugin and an approved Lumi release URL. In-process coverage is
+in `src/games.smoke.ts`.
 
 Registry `presentation` is optional and returned by the public catalogue. It
 contains bounded editorial text, topics, chapter descriptions, controls,
@@ -77,7 +121,7 @@ be listed in `public/game-routes.json` for static web deep links.
 - `src/app.ts`: builds the app, CORS/limits, routes, and injectable stores; chooses
   YDB/Object Storage adapters when configured. `src/index.ts` serves HTTP.
 - `src/routes/`: auth/device linking, sync, blobs, account deletion, entitlements,
-  billing, AI, TOTP/recovery, and admin routes. Health is `/health`; API paths
+  billing, AI, TOTP/recovery, game catalogue/saves, and admin routes. Health is `/health`; API paths
   start with `/v1`, including `/v1/.well-known/jwks.json`.
 - `src/contract.ts`: wire schemas mirrored in
   `../src/features/account/contract.ts`; `src/sync.ts` resolves conflicts in parity

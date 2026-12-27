@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useExerciseState } from './useExerciseState';
 import type { Exercise } from '@/content/schema';
 import { Console, Option } from '@/shared/ui';
@@ -25,6 +26,7 @@ function optionState(
 export function ChoiceExercise({ exercise, onSolved }: Props) {
   const lang = useUiLang((s) => s.lang);
   const ru = lang === 'ru';
+  const [translated, setTranslated] = useState(false);
   const [chosen, setChosen] = useExerciseState(exercise.id, 'chosen', null);
   const attempt = useExerciseAttempt(exercise, onSolved);
   const { status, submit } = attempt;
@@ -64,9 +66,20 @@ export function ChoiceExercise({ exercise, onSolved }: Props) {
     >
       <p className="mb-3.5 text-base">
         {before}
-        <span className="text-faint">____</span>
+        {after !== undefined && <span className="text-faint">____</span>}
         {after}
       </p>
+      {exercise.promptRu && (
+        <div className="mb-3">
+          <button type="button" aria-expanded={translated} onClick={() => setTranslated(!translated)}
+            className="min-h-9 text-sm text-teal underline">
+            {ru
+              ? translated ? 'Скрыть перевод' : 'Показать перевод'
+              : translated ? 'Hide Russian translation' : 'Show Russian translation'}
+          </button>
+          {translated && <p lang="ru" className="text-base text-muted">{exercise.promptRu}</p>}
+        </div>
+      )}
       <div
         className="flex flex-wrap gap-2"
         onKeyDown={(e) => {
@@ -82,6 +95,9 @@ export function ChoiceExercise({ exercise, onSolved }: Props) {
             onClick={() => pick(i)}
           >
             <span className="text-faint">{i + 1}.</span> {opt.text}
+            {translated && exercise.optionsRu && (
+              <span lang="ru" className="block text-sm text-muted">{exercise.optionsRu[opt.original]}</span>
+            )}
           </Option>
         ))}
       </div>

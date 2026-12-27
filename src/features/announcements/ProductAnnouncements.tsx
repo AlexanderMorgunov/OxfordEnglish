@@ -4,15 +4,15 @@ import { loadCatalog } from '@/features/games/api';
 import {
   gameAccessAllowed,
   useGameAvailability,
+  useTelephoningAllowed,
 } from '@/features/games/availability';
 import { isLumiAvailable, lumiAnnouncement } from './lumi';
+import { telephoningAnnouncement } from './telephoning';
 import { AnnouncementContext } from './model';
 import type { Announcement } from './model';
 
-const lumi = [lumiAnnouncement];
-const empty: readonly Announcement[] = [];
-
 export function ProductAnnouncements({ children }: { children: ReactNode }) {
+  const telephoning = useTelephoningAllowed();
   const allowed = useGameAvailability((state) => state.access === 'allowed');
   const epoch = useGameAvailability((state) => state.epoch);
   const [availableEpoch, setAvailableEpoch] = useState<number | null>(null);
@@ -46,13 +46,12 @@ export function ProductAnnouncements({ children }: { children: ReactNode }) {
     };
   }, [allowed, epoch]);
 
+  const announcements: Announcement[] = [];
+  if (telephoning) announcements.push(telephoningAnnouncement);
+  if (allowed && gameAccessAllowed() && availableEpoch === epoch) announcements.push(lumiAnnouncement);
   return (
     <AnnouncementContext
-      value={
-        allowed && gameAccessAllowed() && availableEpoch === epoch
-          ? lumi
-          : empty
-      }
+      value={announcements}
     >
       {children}
     </AnnouncementContext>

@@ -83,6 +83,7 @@ test.each(['pro', 'trial'] as const)('%s translates the selected lesson word aut
 });
 test('a curated glossary translation stays free and the next word closes the previous popup', async () => {
   await open();
+  expect(screen.getByText('glossary', { exact: true })).toBeVisible();
   await within(panel()).findByRole('button', { name: 'Try 14 days free' });
   await user.click(screen.getByRole('button', { name: 'colleague' }));
   expect(screen.queryByRole('dialog', { name: 'short' })).toBeNull();
@@ -90,6 +91,14 @@ test('a curated glossary translation stays free and the next word closes the pre
   expect(within(known).getByText('коллега')).toBeInTheDocument();
   expect(within(known).queryByRole('button', { name: 'Try 14 days free' })).toBeNull();
   expect(mocks.translate).toHaveBeenCalledTimes(1);
+});
+test('hiding the glossary list preserves curated translations inside the reading text', async () => {
+  render(<MemoryRouter><ReadingSectionView section={section!} showGlossaryList={false} /></MemoryRouter>);
+  expect(screen.queryByText('glossary', { exact: true })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'colleague' }));
+  const known = screen.getByRole('dialog', { name: 'colleague' });
+  expect(within(known).getByText('коллега')).toBeInTheDocument();
+  expect(mocks.translate).not.toHaveBeenCalled();
 });
 test('trial activation resumes short and requires explicit apply to replace a manual draft', async () => {
   await open();

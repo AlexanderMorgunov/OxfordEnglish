@@ -61,6 +61,25 @@ test('choice passes when the authored answer is picked, wherever it is shown', a
   expect(onSolved).toHaveBeenCalledOnce();
 });
 
+test('revealing a translation keeps the shuffled answers paired and does not submit an attempt', async () => {
+  const onSolved = vi.fn();
+  renderR(<ChoiceExercise exercise={{
+    ...choice, id: 'ex.choice.translation', prompt: 'Where are you?',
+    promptRu: 'Где вы?', options: ['Here', 'There'], optionsRu: ['Здесь', 'Там'],
+  }} onSolved={onSolved} />);
+  expect(screen.queryByText('Где вы?')).toBeNull();
+  expect(screen.queryByText('____')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /show russian translation/i }));
+  expect(screen.getByText('Где вы?')).toBeVisible();
+  expect(screen.getByRole('button', { name: /There Там/ })).toBeEnabled();
+  const answer = screen.getByRole('button', { name: /Here Здесь/ });
+  expect(onSolved).not.toHaveBeenCalled();
+  await userEvent.click(answer);
+  expect(onSolved).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole('button', { name: /hide russian translation/i }));
+  expect(screen.queryByText('Где вы?')).toBeNull();
+});
+
 // A solved outcome is remembered per exercise id in the session-results store, which outlives a
 // remount — so each test needs its own id, or the next one starts already "correct".
 test('choice rejects a wrong option even when it is shown first', async () => {

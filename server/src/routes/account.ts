@@ -10,6 +10,7 @@ import type { RecoveryNameStore } from '../recoveryName.js';
 import type { AccessStore } from '../accessStore.js';
 import type { GameStore } from '../games.js';
 import { FeatureKeySchema, type FeatureSettingsStore } from '../featureSettings.js';
+import type { CallDataStore } from '../ai-call/store.js';
 
 const err = (code: string, status: 401) => Response.json({ error: { code } }, { status });
 
@@ -24,6 +25,7 @@ export function accountRoutes(
   access?: AccessStore,
   games?: GameStore,
   features?: FeatureSettingsStore,
+  calls?: CallDataStore,
 ): Hono {
   const app = new Hono();
 
@@ -56,6 +58,7 @@ export function accountRoutes(
     // Entitlement goes too; the trial-claim marker deliberately does NOT — it is what stops a fresh
     // account on the same install from drawing a second trial.
     await ent.purge(userId);
+    if (calls) await calls.purge(userId);
     await totp.remove(userId); // the sealed seed must not outlive the account it unlocks
     // The recovery-name row is the one place an account id sits beside anything user-chosen, so it has
     // to go with the account. The name's shared attempt counter deliberately stays: it belongs to

@@ -17,7 +17,7 @@ import { BackToReader } from '@/features/reader/BackToReader';
 
 export function ProPage() {
   const ru = useUiLang(s => s.lang) === 'ru';
-  const { pathname } = useLocation();
+  const { pathname, hash, key } = useLocation();
   const status = useAccount(s => s.status);
   const entitlement = useEntitlement(s => s.entitlement);
   const loading = useEntitlement(s => s.loading);
@@ -34,6 +34,16 @@ export function ProPage() {
   const catalogSource = useBillingCatalog();
   const { monthly, canBuy } = catalogSource;
   useEffect(() => { void track('pro_page_view'); }, []);
+  useEffect(() => {
+    if (hash !== '#pro-purchase') return;
+    // The purchase section may mount after the router's scroll restoration on a lazy route.
+    const frame = requestAnimationFrame(() => {
+      const purchase = document.getElementById('pro-purchase');
+      purchase?.focus({ preventScroll: true });
+      purchase?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, key]);
   const features: { kind: ProDemoKind; icon: string; title: string; text: string }[] = [
     { kind: 'lesson', icon: 'ui/ai', title: ru ? 'Разобраться в ошибке' : 'Understand your mistake', text: ru ? 'Понятное объяснение прямо в задании.' : 'A clear explanation right in your exercise.' },
     { kind: 'text', icon: 'ui/translate', title: ru ? 'AI-перевод с учётом контекста' : 'AI translation with context', text: ru ? 'AI учитывает смысл фраз и контекст — в книгах и при переводе вашего текста.' : 'AI takes phrases and context into account, in books and your own text.' },
@@ -72,7 +82,9 @@ export function ProPage() {
             {state === 'pro' && <p className="text-sm text-muted">{ru ? 'Продлить можно заранее. Оплаченные дни добавятся к текущему сроку.' : 'You can renew early. The paid days are added to your current period.'}</p>}
           </>}
         </>}
-        <PurchaseActions catalogSource={catalogSource} />
+        <section id="pro-purchase" tabIndex={-1} className="scroll-mt-5" aria-label={ru ? 'Выбор периода и оплата' : 'Choose a period and payment'}>
+          <PurchaseActions catalogSource={catalogSource} />
+        </section>
       </section>
       <section className="mt-8 space-y-3">
         <h2 className="text-xl font-semibold">{ru ? 'Бесплатная учёба остаётся' : 'Free learning stays free'}</h2>

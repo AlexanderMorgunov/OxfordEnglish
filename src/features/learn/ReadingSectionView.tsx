@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { Section } from '@/content/schema';
-import { packMediaUrl } from '@/content/loader';
+import type { Section, Speaker, LocalizedText } from '@/content/schema';
+import { SpeakerTurn } from './SpeakerTurn';
+import { RoleCall } from '@/features/role-call/RoleCall';
+import { VoicemailPractice } from '@/features/role-call/VoicemailPractice';
+import { AdaptiveCall } from '@/features/ai-call/AdaptiveCall';
+import { adaptiveCallsEnabled } from '@/features/ai-call/api';
+import { usePackMediaUrl } from '@/content/media-base';
 import { PixelImage, PopoverGroup, SegmentedToggle } from '@/shared/ui';
 import { useVocabStore } from '@/features/vocab/vocabStore';
 import { resumeExclusive, speakWord } from '@/shared/lib/audio';
 import { useSpeechAvailable } from '@/shared/lib/useSpeechAvailable';
 import { addWordCard } from '@/features/srs/service';
 import { ReadingText, type Gloss } from '@/features/reader/reading-text';
-import { useUiLang } from '@/features/i18n/uiLang';
+import { tr, useUiLang } from '@/features/i18n/uiLang';
 import { exLabels } from '@/features/i18n/ui-strings';
 import { getDataScopeRevision, subscribeDataScope } from '@/features/account/dataScope';
 import { consumeLessonWordReturn, currentWordReturn, discardWordReturn, lessonWordKey, useWordReturn } from '@/features/reader/word-return';
@@ -61,6 +66,8 @@ function ReadingBlock({
   glossary,
   sectionId,
   blockId,
+  speaker,
+  modelReply,
 }: {
   en: string;
   ru?: string;
@@ -71,6 +78,8 @@ function ReadingBlock({
   glossary: Map<string, Gloss>;
   sectionId: string;
   blockId: string;
+  speaker?: Speaker;
+  modelReply?: LocalizedText;
 }) {
   const ru = useUiLang((s) => s.lang) === 'ru';
   const [showRu, setShowRu] = useState(false);
@@ -84,61 +93,72 @@ function ReadingBlock({
 
   return (
     <div className="border-b border-line pb-4 last:border-b-0">
-      {imageUrl && (
-        <PixelImage
-          src={imageUrl}
-          alt={imageAlt ?? ''}
-          className="mb-3 w-full rounded-md border border-line"
-        />
-      )}
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          preload="none"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
-        />
-      )}
-      <ReadingText paragraphs={paragraphs} glossary={glossary} lesson={{ sectionId, blockIds: [blockId], recording: audioUrl ? (
-          <button
-            type="button"
-            aria-label={
-              playing
-                ? ru
-                  ? 'Пауза'
-                  : 'Pause'
-                : ru
-                  ? 'Прослушать абзац'
-                  : 'Play paragraph'
-            }
-            className="mr-1.5 align-middle text-teal transition-opacity hover:opacity-80"
-            onClick={() => {
-              const el = audioRef.current;
-              if (!el) return;
-              if (playing) el.pause();
-              else resumeExclusive(el, rate);
-            }}
-          >
-            {playing ? '❚❚' : '▶'}
-          </button>
-      ) : null }} />
-      {blockRu && (
-        <div className="mt-2">
-          {showRu ? (
-            <p className="text-base text-muted text-pretty">{blockRu}</p>
-          ) : (
+      <SpeakerTurn speaker={speaker}>
+        {imageUrl && (
+          <PixelImage
+            src={imageUrl}
+            alt={imageAlt ?? ''}
+            className="mb-3 w-full rounded-md border border-line"
+          />
+        )}
+        {audioUrl && (
+          <audio
+            ref={audioRef}
+            src={audioUrl}
+            preload="none"
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onEnded={() => setPlaying(false)}
+          />
+        )}
+        <ReadingText paragraphs={paragraphs} glossary={glossary} lesson={{ sectionId, blockIds: [blockId], recording: audioUrl ? (
             <button
               type="button"
-              className="font-mono text-2xs uppercase tracking-[0.08em] text-teal hover:underline"
-              onClick={() => setShowRu(true)}
+              aria-label={
+                playing
+                  ? ru
+                    ? 'Пауза'
+                    : 'Pause'
+                  : ru
+                    ? 'Прослушать абзац'
+                    : 'Play paragraph'
+              }
+              className="mr-1.5 align-middle text-teal transition-opacity hover:opacity-80"
+              onClick={() => {
+                const el = audioRef.current;
+                if (!el) return;
+                if (playing) el.pause();
+                else resumeExclusive(el, rate);
+              }}
             >
-              {ru ? 'показать перевод' : 'show translation'}
+              {playing ? '❚❚' : '▶'}
             </button>
-          )}
-        </div>
-      )}
+        ) : null }} />
+        {blockRu && (
+          <div className="mt-2">
+            {showRu ? (
+              <p className="text-base text-muted text-pretty">{blockRu}</p>
+            ) : (
+              <button
+                type="button"
+                className="font-mono text-2xs uppercase tracking-[0.08em] text-teal hover:underline"
+                onClick={() => setShowRu(true)}
+              >
+                {ru ? 'показать перевод' : 'show translation'}
+              </button>
+            )}
+          </div>
+        )}
+        {modelReply && (
+          <details className="mt-2 rounded-md bg-surface-2 px-3 text-base">
+            <summary className="cursor-pointer py-2 text-sm text-teal">
+              {ru ? 'Сверить свою реплику' : 'Compare your reply'}
+            </summary>
+            <p lang="en" className="pb-2">{modelReply.en}</p>
+            {ru && modelReply.ru && <p lang="ru" className="pb-2 text-muted">{modelReply.ru}</p>}
+          </details>
+        )}
+      </SpeakerTurn>
     </div>
   );
 }
@@ -146,12 +166,20 @@ function ReadingBlock({
 const READING_RATES = { '0.75': 0.75, '1': 1, '1.25': 1.25 } as const;
 type ReadingRateKey = keyof typeof READING_RATES;
 
-export function ReadingSectionView({ section }: { section: ReadingSection }) {
+type ReadingSectionProps = { section: ReadingSection; showGlossaryList?: boolean };
+
+export function ReadingSectionView(props: ReadingSectionProps) {
   const revision = useSyncExternalStore(subscribeDataScope, getDataScopeRevision);
-  return <PopoverGroup key={`${section.id}:${revision}`}><ReadingSession section={section} /></PopoverGroup>;
+  if (props.section.adaptiveCall && adaptiveCallsEnabled) return <AdaptiveCall spec={typeof props.section.adaptiveCall === 'string' ? undefined : props.section.adaptiveCall} />;
+  if (props.section.voicemail) {
+    const brief = props.section.blocks[0]!;
+    return <VoicemailPractice key={`${props.section.id}:${revision}`} spec={props.section.voicemail} brief={{ en: brief.en, ru: brief.ru }} />;
+  }
+  return <PopoverGroup key={`${props.section.id}:${revision}`}><ReadingSession {...props} /></PopoverGroup>;
 }
 
-function ReadingSession({ section }: { section: ReadingSection }) {
+function ReadingSession({ section, showGlossaryList = true }: ReadingSectionProps) {
+  const packMediaUrl = usePackMediaUrl();
   const canSpeak = useSpeechAvailable();
   const load = useVocabStore((s) => s.load);
   const ru = useUiLang((s) => s.lang) === 'ru';
@@ -191,7 +219,7 @@ function ReadingSession({ section }: { section: ReadingSection }) {
       {section.image && (
         <PixelImage
           src={packMediaUrl(section.image.src)}
-          alt={section.image.alt?.en ?? section.title.en}
+          alt={tr(section.image.alt ?? section.title, ru ? 'ru' : 'en')}
           className="w-full rounded-md border border-line"
         />
       )}
@@ -223,6 +251,8 @@ function ReadingSession({ section }: { section: ReadingSection }) {
             key={block.id}
             sectionId={section.id}
             blockId={block.id}
+            speaker={block.speaker}
+            modelReply={block.modelReply}
             en={block.en}
             ru={block.ru}
             audioUrl={block.audio ? packMediaUrl(block.audio.src) : undefined}
@@ -234,13 +264,15 @@ function ReadingSession({ section }: { section: ReadingSection }) {
         ))}
       </div>
 
+      {section.roleCall && <RoleCall section={section} call={section.roleCall} />}
+
       {section.attribution && (
         <p className="font-mono text-2xs text-faint">
           {ru ? 'источник' : 'source'}: {section.attribution}
         </p>
       )}
 
-      {section.glossary.length > 0 && (
+      {showGlossaryList && section.glossary.length > 0 && (
         <div className="rounded-lg border border-line bg-surface p-5">
           <p className="mb-3 font-mono text-2xs uppercase tracking-[0.08em] text-muted">
             {ru ? 'глоссарий' : 'glossary'}

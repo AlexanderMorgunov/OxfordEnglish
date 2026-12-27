@@ -56,6 +56,10 @@ function checkExercise(ex: Record<string, unknown>, fail: (m: string) => void, w
 
   // A1 correctIndex within range.
   const listField = type === 'spot-error' ? ex.variants : ex.options;
+  if (type === 'choice' && Array.isArray(ex.optionsRu) &&
+      (!Array.isArray(ex.options) || ex.optionsRu.length !== ex.options.length || !ex.promptRu)) {
+    fail(`${id}: translated options require a translated prompt and one translation per option`);
+  }
   if (Array.isArray(listField) && typeof ex.correctIndex === 'number') {
     if (ex.correctIndex < 0 || ex.correctIndex >= listField.length) {
       fail(`exercise ${id}: correctIndex ${ex.correctIndex} out of range (0..${listField.length - 1})`);

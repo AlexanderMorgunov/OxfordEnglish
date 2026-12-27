@@ -3,6 +3,7 @@ import { test, expect, beforeEach } from 'vitest';
 import { db } from '@/db/db';
 import { addAttempt, patchBook, putWordStatus, softDeleteBook, softDeleteBookmark, stampImported } from './local';
 import { isDeleted } from './resolve';
+import { captureDataScope, invalidateDataScope } from '@/features/account/dataScope';
 
 beforeEach(async () => {
   if (!db.isOpen()) await db.open();
@@ -15,6 +16,21 @@ test('addAttempt stamps a global syncId + meta (updatedAt = event time)', async 
   expect(row.syncId).toMatch(/.+:.+/);
   expect(row.updatedAt).toBe(4242);
   expect(row.updatedBy).toBeTruthy();
+});
+
+test('a delayed attempt cannot be written into another data owner', async () => {
+  const scope = captureDataScope();
+  invalidateDataScope();
+  await expect(addAttempt({ exerciseId: 'role-call:dialogue', tags: [], correct: true, userAnswer: 'completed', attemptNumber: 1, timestamp: 4242, usedHint: false, usedAI: false }, scope)).rejects.toThrow('Data owner changed');
+  expect(await db.attempts.count()).toBe(0);
+  expect(await db.pending.count()).toBe(0);
+});
+
+test('an exercise attempt survives adoption of the same anonymous owner', async () => {
+  const pending = addAttempt({ exerciseId: 'e1', tags: [], correct: true, userAnswer: 'x', attemptNumber: 1, timestamp: 4242, usedHint: false, usedAI: false });
+  invalidateDataScope('adopt-anonymous');
+  await pending;
+  expect(await db.attempts.count()).toBe(1);
 });
 
 test('putWordStatus bumps statusUpdatedAt only when the status value changes (F6)', async () => {

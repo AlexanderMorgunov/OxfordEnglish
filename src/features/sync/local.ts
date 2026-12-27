@@ -15,7 +15,7 @@ import { getInstallId } from './meta';
 import { markDirty, type SyncedRow } from './engine';
 import { isDeleted, type SyncedStore } from './resolve';
 import { nudgeSync } from './run';
-import { captureDataScope, requireDataScope } from '@/features/account/dataScope';
+import { captureDataScope, getDataOwnerRevision, requireDataScope } from '@/features/account/dataScope';
 
 /** True when writes should be tracked for push (a backend is configured AND the user is signed in). */
 export function isSyncing(): boolean {
@@ -92,10 +92,21 @@ export function currentInstallId(): Promise<string> {
 }
 
 /** Add an append-only event (attempt/checkpoint) with a fresh global `syncId` + meta. */
-export async function addAttempt(attempt: Omit<ExerciseAttempt, 'id' | 'syncId'>): Promise<void> {
+export async function addAttempt(
+  attempt: Omit<ExerciseAttempt, 'id' | 'syncId'>,
+  currentScope?: () => boolean
+): Promise<void> {
+  const ownerRevision = getDataOwnerRevision();
+  const ownsData = currentScope ?? (() => getDataOwnerRevision() === ownerRevision);
   const row: ExerciseAttempt = { ...attempt, syncId: await newSyncId(), updatedAt: attempt.timestamp, updatedBy: await installId() };
-  await db.attempts.add(row);
-  await dirty('attempts', row);
+  const syncing = syncActive();
+  await db.transaction('rw', [db.attempts, db.pending], async () => {
+    requireDataScope(ownsData);
+    await db.attempts.add(row);
+    if (syncing) await markDirty('attempts', row as unknown as SyncedRow);
+    requireDataScope(ownsData);
+  });
+  if (syncing && ownsData()) nudgeSync();
 }
 
 export async function addCheckpoint(result: Omit<CheckpointResult, 'id' | 'syncId'>): Promise<void> {

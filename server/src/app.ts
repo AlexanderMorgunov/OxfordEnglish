@@ -7,6 +7,11 @@ import { accountRoutes } from './routes/account.js';
 import { entitlementRoutes } from './routes/entitlement.js';
 import { billingRoutes } from './routes/billing.js';
 import { aiRoutes } from './routes/ai.js';
+import { aiCallRoutes } from './routes/aiCall.js';
+import { InMemoryCallDataStore } from './ai-call/store.js';
+import { YdbCallDataStore } from './stores/ydbCallData.js';
+import { voiceBudgetFromEnv } from './ai-call/voiceBudget.js';
+import { callVoiceConfigured, speakCall } from './ai-call/voice.js';
 import { totpRoutes } from './routes/totp.js';
 import { adminRoutes, adminPage, ADMIN_TOKEN_MIN } from './routes/admin.js';
 import { InMemoryAuthStore, type AuthStore } from './store.js';
@@ -24,7 +29,7 @@ import { YdbEntitlementStore } from './stores/ydbEntitlement.js';
 import { YdbAiCacheStore } from './stores/ydbAiCache.js';
 import { YdbTotpStore } from './stores/ydbTotp.js';
 import { YdbRecoveryNameStore } from './stores/ydbRecoveryName.js';
-import type { Completer } from './aiProvider.js';
+import { aiConfigured, type Completer } from './aiProvider.js';
 import { jwks, bindAccessValidator } from './tokens.js';
 import { ErrorCode } from './contract.js';
 import { InMemoryAccessStore, type AccessStore, type CheckpointStore } from './accessStore.js';
@@ -37,9 +42,11 @@ import { YdbBillingCatalogStore } from './stores/ydbBillingCatalog.js';
 import { gameCatalog, InMemoryGameStore, type GameStore } from './games.js';
 import { YdbGameStore } from './stores/ydbGames.js';
 import { gameRoutes } from './routes/games.js';
-import { InMemoryFeatureSettingsStore, type FeatureSettingsStore } from './featureSettings.js';
+import { InMemoryFeatureSettingsStore, TELEPHONING_FEATURE, type FeatureSettingsStore } from './featureSettings.js';
 import { YdbFeatureSettingsStore } from './stores/ydbFeatureSettings.js';
-import { featureRoutes, privateResponse } from './routes/features.js';
+import { featureDecision, featureRoutes, privateResponse } from './routes/features.js';
+import { telephoningRoutes } from './routes/telephoning.js';
+import { privateCourseCatalogReady } from './ai-call/guidedCourseRemaining.js';
 
 /** Build the API app. Storage is injectable (tests pass explicit stores); otherwise it picks the YDB +
  *  Object Storage impls when a real backend is configured (YDB_DATABASE set), else the in-memory skeleton
@@ -74,8 +81,21 @@ export function createApp(
   const gamesEnabled = process.env.GAMES_ENABLED === 'true' || games !== undefined;
   const gamesStore = games ?? (real ? new YdbGameStore() : new InMemoryGameStore());
   const featureStore = features ?? (real ? new YdbFeatureSettingsStore() : new InMemoryFeatureSettingsStore());
+  const callStore = real ? new YdbCallDataStore() : new InMemoryCallDataStore();
   const gameRegistry = gamesEnabled ? gameCatalog() : [];
-  const rollout = { ready: gamesEnabled && gameRegistry.length > 0, store: featureStore };
+  const privateBucket = process.env.TELEPHONING_S3_BUCKET;
+  const voiceBudget = voiceBudgetFromEnv(real);
+  const aiCallEnabled = process.env.AI_CALL_ENABLED === 'true';
+  const rollout = {
+    ready: gamesEnabled && gameRegistry.length > 0,
+    get telephoningReady() {
+      return process.env.TELEPHONING_ENABLED === 'true' && Boolean(privateBucket) &&
+        privateBucket !== process.env.S3_BUCKET && privateBucket !== process.env.GAMES_S3_BUCKET &&
+        aiCallEnabled && aiConfigured() && callVoiceConfigured() && voiceBudget !== null &&
+        (privateCourseCatalogReady || (!real && process.env.NODE_ENV !== 'production'));
+    },
+    store: featureStore,
+  };
   const participants: CheckpointStore[] = [];
   for (const participant of [authStore, totpStore, nameStore, featureStore]) {
     if ('checkpoint' in participant && typeof participant.checkpoint === 'function') participants.push(participant as CheckpointStore);
@@ -127,7 +147,7 @@ export function createApp(
    */
   const MAX_BODY_BYTES = 1024 * 1024;
   app.use('/v1/*', async (c, next) => {
-    if (c.req.path === '/v1/features' || c.req.path.startsWith('/v1/games/') ||
+    if (c.req.path === '/v1/features' || c.req.path.startsWith('/v1/games/') || c.req.path.startsWith('/v1/telephoning/') || c.req.path.startsWith('/v1/ai-call/') ||
         c.req.path.startsWith('/v1/admin/features')) privateResponse(c);
     bindAccessValidator(c.req, (claims) => accessSecurity.validAccess(claims));
     const declared = Number(c.req.header('content-length') ?? '0');
@@ -149,12 +169,23 @@ export function createApp(
   app.route('/', accountAccessRoutes(accessService));
   app.route('/', syncRoutes(syncStore, entStore));
   app.route('/', blobRoutes(blobStore, entStore));
-  app.route('/', accountRoutes(authStore, syncStore, blobStore, entStore, totpStore, nameStore, accessStore, gamesStore, featureStore));
+  app.route('/', accountRoutes(authStore, syncStore, blobStore, entStore, totpStore, nameStore, accessStore, gamesStore, featureStore, callStore));
   app.route('/', featureRoutes(rollout));
+  app.route('/', telephoningRoutes(rollout));
   if (gamesEnabled) app.route('/', gameRoutes(gamesStore, entStore, gameRegistry, rollout));
   app.route('/', entitlementRoutes(entStore));
   app.route('/', billingRoutes(entStore, catalogStore));
   app.route('/', aiRoutes(entStore, aiCacheStore, completer));
+  if (aiCallEnabled) {
+    app.use('/v1/ai-call/*', async (c, next) => {
+      if (!real && process.env.NODE_ENV !== 'production' && process.env.TELEPHONING_LOCAL_PREVIEW === 'true') return next();
+      const decision = await featureDecision(c, rollout, TELEPHONING_FEATURE);
+      if (decision.status !== 200) return c.json({ error: { code: decision.code } }, decision.status);
+      if (!decision.allowed) return c.json({ error: { code: 'feature_unavailable' } }, 403);
+      await next();
+    });
+    app.route('/', aiCallRoutes(entStore, completer, speakCall, callStore, voiceBudget));
+  }
   app.route('/', totpRoutes(authStore, totpStore, nameStore, accessSecurity));
 
   // Read here, not at module scope: an import-time read would make "no token → 404" depend on import

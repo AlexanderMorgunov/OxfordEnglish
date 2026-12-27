@@ -57,7 +57,11 @@ export function resumeExclusive(el: HTMLAudioElement, rate = 1): void {
   cancelSpeech();
   el.playbackRate = rate;
   current = el;
-  void el.play();
+  void el.play().catch((error: unknown) => {
+    // Switching from playback to recording can pause a still-pending play request.
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    if (current === el && !el.error) el.dispatchEvent(new Event('error'));
+  });
 }
 
 /** English (`en-*`) voices the engine exposes, for the reader's voice picker. */

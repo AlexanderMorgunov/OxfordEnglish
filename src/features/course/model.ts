@@ -1,7 +1,7 @@
 import type { LoadedPack, LoadedUnit } from '@/content/loader';
 import type { Day, Level } from '@/content/schema';
 import type { ExerciseAttempt } from '@/db/db';
-import { dayExerciseIds, dayProgress } from '@/features/progress/completion';
+import { dayActivityIds, dayProgress } from '@/features/progress/completion';
 import type { DayProgress } from '@/features/progress/completion';
 
 export type CourseLevel = Level | 'mixed';
@@ -36,7 +36,7 @@ export function courseModel(
       const progress = dayProgress(day, solved);
       if (
         progress.state === 'new' &&
-        dayExerciseIds(day).some((id) => attempted.has(id))
+        dayActivityIds(day).some((id) => attempted.has(id))
       )
         progress.state = 'in-progress';
       return { day, unit, progress };

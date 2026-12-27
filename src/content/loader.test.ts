@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { loadPublicPack, PUBLIC_PACK_BASE } from './loader';
+import { loadCourseIndexOnly, loadPublicPack, PUBLIC_PACK_BASE } from './loader';
 
 const title = { en: 'Test course', ru: 'Тестовый курс' };
 const license = { type: 'original', attribution: 'Project authors' };
@@ -136,4 +136,19 @@ test('an optional grammar failure does not take down a valid course', async () =
   const pack = await loadPublicPack();
   expect(pack.days.size).toBe(dayIds.length);
   expect(pack.grammar).toEqual([]);
+});
+
+test('loading a specialist course isolates day requests and the main course index', async () => {
+  const base = '/packs/english-for-telephoning';
+  const fetchMock = vi.fn(async (path: string) => path === base + '/course.json'
+    ? new Response(JSON.stringify({ ...course, id: 'telephone' }))
+    : response(path));
+  vi.stubGlobal('fetch', fetchMock);
+  await loadPublicPack();
+  fetchMock.mockClear();
+  const telephone = await loadPublicPack(base);
+  expect(telephone.course.id).toBe('telephone');
+  expect(telephone.days.size).toBe(dayIds.length);
+  expect(fetchMock.mock.calls.every(([path]) => path.startsWith(base + '/'))).toBe(true);
+  expect((await loadCourseIndexOnly()).id).toBe(course.id);
 });

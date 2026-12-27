@@ -61,6 +61,14 @@ export function GapFillExercise({ exercise, onSolved }: Props) {
         {after}
         {exercise.cue && <span className="ml-2 text-amber">{exercise.cue}</span>}
       </p>
+      {exercise.promptRu && (
+        <details className="mb-3 text-sm text-muted">
+          <summary className="w-fit cursor-pointer py-2 text-teal underline">
+            {ru ? 'Перевод фразы' : 'Russian translation'}
+          </summary>
+          <p lang="ru">{exercise.promptRu}</p>
+        </details>
+      )}
       <div className="flex flex-wrap items-center gap-2.5">
         <Input
           className="w-48"

@@ -30,6 +30,16 @@ type Table = { name: string; describe: () => InstanceType<typeof TableDescriptio
 
 const TABLES: Table[] = [
   {
+    name: 'ai_call_data',
+    describe: () => new TableDescription()
+      .withColumn(new Column('account_id', utf8()))
+      .withColumn(new Column('record_key', utf8()))
+      .withColumn(new Column('payload', utf8()))
+      .withColumn(new Column('expires_at', ts()))
+      .withPrimaryKeys('account_id', 'record_key')
+      .withTtl('expires_at', 0),
+  },
+  {
     name: 'feature_settings',
     describe: () => new TableDescription()
       .withColumn(new Column('feature_key', utf8()))

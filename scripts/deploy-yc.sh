@@ -17,14 +17,14 @@ NOCACHE="no-cache"
 # One extension → one Content-Type, size-only (hashed content is size-distinct when it changes).
 sync() { # <glob> <content-type> <cache-control>
   "${S3[@]}" sync "$DIST" "s3://$YC_BUCKET" --size-only \
-    --exclude "*" --include "$1" --content-type "$2" --cache-control "$3" --no-progress
+    --exclude "*" --include "$1" --exclude "packs/english-for-telephoning/*" --content-type "$2" --cache-control "$3" --no-progress
 }
 # Mutable content (pack JSON): compare by size AND mtime (NOT --size-only — a same-length edit must
 # still upload), and never let the CDN pin it (a 7-day max-age once hid all new days behind a stale
 # course.json). no-cache = CDN revalidates via ETag (cheap 304s); the SW's NetworkFirst does the rest.
 syncfull() { # <glob> <content-type> <cache-control>
   "${S3[@]}" sync "$DIST" "s3://$YC_BUCKET" \
-    --exclude "*" --include "$1" --content-type "$2" --cache-control "$3" --no-progress
+    --exclude "*" --include "$1" --exclude "packs/english-for-telephoning/*" --content-type "$2" --cache-control "$3" --no-progress
 }
 put() { # <relative-path> <content-type>  — always overwrite (same name, changed content)
   [ -f "$DIST/$1" ] && "${S3[@]}" cp "$DIST/$1" "s3://$YC_BUCKET/$1" \
