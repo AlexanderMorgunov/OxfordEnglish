@@ -20,6 +20,7 @@ import {
 } from '@/features/account/dataScope';
 import { safeSettingsReturn } from '@/features/settings/navigation';
 import { useCourseNavigation } from '@/features/course/navigation';
+import { useTelephoningAllowed } from '@/features/games/availability';
 import { AiSettings } from '@/features/settings/AiSettings';
 import { DataSettings } from '@/features/settings/DataSettings';
 import { PrivacySettings } from '@/features/settings/PrivacySettings';
@@ -131,10 +132,11 @@ function SettingsContent() {
   const params = new URLSearchParams(location.search);
   const from = safeSettingsReturn(params.get('from'));
   const work = useCourseNavigation((s) => s.work);
-  const workUnit = work?.dayId.match(/^(u\d+)\./)?.[1];
+  const telephoningAllowed = useTelephoningAllowed();
+  const workUnit = work?.dayId.match(/^([a-z][a-z0-9-]*)\./)?.[1];
   const returnTo =
-    from ??
-    (work && workUnit
+    (from?.startsWith('/course/tel-') && !telephoningAllowed ? '/' : from) ??
+    (work && workUnit && (!workUnit.startsWith('tel-') || telephoningAllowed)
       ? `/course/${workUnit}/day/${encodeURIComponent(work.dayId)}`
       : '/');
   const href = (id?: SectionId) =>

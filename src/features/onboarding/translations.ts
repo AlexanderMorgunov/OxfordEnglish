@@ -1,5 +1,6 @@
 const EN: Record<string, [string, string]> = {
   Сегодня: ['Today', ''],
+  Курсы: ['Courses', ''],
   'Весь курс': ['Full course', ''],
   'Учебный день': ['Study day', ''],
   Читалка: ['Reader', ''],
@@ -24,11 +25,13 @@ const EN: Record<string, [string, string]> = {
   ],
   'Весь курс — рядом': [
     'Your course is close by',
-    'Topics follow levels A1–B2. Explore the path and return to your current day.',
+    'Open the current course programme or the Courses tab. Browsing a programme preserves your working day.',
   ],
+  'Выберите программу': ['Choose a programme', 'The general course and available specialist courses have separate progress.'],
+  'Продолжайте в своём темпе': ['Continue at your own pace', 'Browsing a programme keeps the current course. Opening a lesson makes it your working course.'],
   'Раскройте нужный уровень': [
     'Open a level',
-    'A1, A2, B1 and B2 open separately. You do not have to start with the very first topic.',
+    'Levels open separately. You do not have to start with the very first topic.',
   ],
   'Откройте тему': [
     'Open a topic',

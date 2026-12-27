@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ContentLoadError } from '@/content/ContentLoadError';
 import { Button } from '@/shared/ui';
 import { tr } from '@/features/i18n/uiLang';
@@ -10,7 +10,6 @@ import {
 import { BackToReader } from '@/features/reader/BackToReader';
 import { TelephoningOverview } from '@/features/course/TelephoningOverview';
 import { TelephoningGate } from '@/features/course/TelephoningGate';
-import { useTelephoningAllowed } from '@/features/games/availability';
 import { CourseResume } from '@/features/course/CourseResume';
 import { countLabel, unitLevel } from '@/features/course/model';
 import type { CourseLevel } from '@/features/course/model';
@@ -73,7 +72,8 @@ export function CourseOverviewPage() {
 
 function CourseOverview() {
   const { status, pack, model, progress, learner, lang, ru } = useCourseData();
-  const telephoningAllowed = useTelephoningAllowed();
+  const activePackId = useCourseNavigation((s) => s.activePackId);
+  const navigate = useNavigate();
   const expanded = useCourseNavigation((s) => s.expanded);
   const root = useRef<HTMLElement>(null);
   const fromReader = useSearchParams()[0].get('from') === 'reader';
@@ -100,20 +100,19 @@ function CourseOverview() {
     <section ref={root} className="course-page" onClickCapture={capture}>
       <BackToReader />
       <Link
-        to={`/${fromReader ? '?from=reader' : ''}`}
-        data-course-focus="back-today"
+        to={`/courses${fromReader ? '?from=reader' : ''}`}
+        data-course-focus="back-courses"
         className="course-button course-quiet course-back"
       >
-        ← {ru ? 'К «Сегодня»' : 'Back to Today'}
+        ← {ru ? 'Все курсы' : 'All courses'}
       </Link>
-      {telephoningAllowed && <Link className="course-button course-quiet" to="/syllabus?course=telephoning">English for Telephoning</Link>}
       <div className="course-page-title">
         <div>
-          <h1 tabIndex={-1}>{ru ? 'Весь курс' : 'Full course'}</h1>
+          <h1 tabIndex={-1}>General English</h1>
           <p>
             {ru
-              ? 'От первых фраз к свободе выражения.'
-              : 'From your first phrases to expressing yourself freely.'}
+              ? 'Программа основного курса A1–B2. От первых фраз к свободе выражения.'
+              : 'General English programme A1–B2. From your first phrases to expressing yourself freely.'}
           </p>
         </div>
         {pack && model && (
@@ -123,6 +122,10 @@ function CourseOverview() {
             {countLabel(model.total, ru, 'day')}
           </p>
         )}
+        {pack && activePackId && activePackId !== pack.manifest.id && <Button className="course-button" onClick={() => {
+          useCourseNavigation.getState().activateCourse(pack.manifest.id);
+          navigate(`/${fromReader ? '?from=reader' : ''}`);
+        }}>{ru ? 'Сделать текущим' : 'Set as current'}</Button>}
       </div>
       {status === 'error' ? (
         <ContentLoadError />

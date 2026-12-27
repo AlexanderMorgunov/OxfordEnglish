@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { invalidateDataScope } from '@/features/account/dataScope';
-import { useCourseNavigation } from './navigation';
+import { loadCoursePreferences, useCourseNavigation } from './navigation';
 
 beforeEach(() => useCourseNavigation.getState().reset());
 
@@ -21,7 +21,7 @@ test('browsing and previewing preserve explicit work and stored work', () => {
   });
 });
 
-test('a pack change clears browsing snapshots without attributing work to another pack', () => {
+test('a new pack starts with independent disclosures and keeps previous browsing positions', () => {
   const nav = useCourseNavigation.getState();
   nav.openDay('old', 'intro', 'a');
   nav.setExpanded([]);
@@ -32,7 +32,7 @@ test('a pack change clears browsing snapshots without attributing work to anothe
     work: { packId: 'old', dayId: 'a' },
     viewedUnitId: null,
     selected: {},
-    positions: {},
+    positions: { old: { scroll: 800, focus: 'a' } },
     expanded: null,
   });
 });
@@ -66,4 +66,27 @@ test('unavailable storage still allows opening and changing days for this sessio
   } finally {
     write.mockRestore();
   }
+});
+
+test('legacy work migrates to an independent saved course anchor', () => {
+  localStorage.setItem('oxford-course-work', JSON.stringify({ packId: 'main', dayId: 'a' }));
+  expect(loadCoursePreferences()).toEqual({ activePackId: 'main', workByPack: { main: { packId: 'main', dayId: 'a' } } });
+});
+
+test('opening or activating another course preserves both anchors and browsing snapshots', () => {
+  const nav = useCourseNavigation.getState();
+  nav.openDay('main', 'intro', 'a');
+  nav.setExpanded(['A1']);
+  nav.remember('main-overview', { scroll: 200, focus: 'a' });
+  nav.prepare('specialist');
+  expect(useCourseNavigation.getState().activePackId).toBe('main');
+  nav.openDay('specialist', 'tel', 'b');
+  nav.setExpanded(['A2']);
+  nav.prepare('main');
+  expect(useCourseNavigation.getState()).toMatchObject({ activePackId: 'specialist', expanded: ['A1'], positions: { 'main-overview': { scroll: 200, focus: 'a' } } });
+  nav.activateCourse('main');
+  expect(useCourseNavigation.getState().work?.dayId).toBe('a');
+  expect(loadCoursePreferences()).toEqual({ activePackId: 'main', workByPack: { main: { packId: 'main', dayId: 'a' }, specialist: { packId: 'specialist', dayId: 'b' } } });
+  invalidateDataScope('reset');
+  expect(loadCoursePreferences()).toEqual({ activePackId: null, workByPack: {} });
 });

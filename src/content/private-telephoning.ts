@@ -55,10 +55,13 @@ export function telephoningMediaPaths(day: LessonDay): string[] {
   return [...paths];
 }
 
-export async function loadTelephoningMedia(day: LessonDay, signal: AbortSignal): Promise<Record<string, string>> {
-  const paths = telephoningMediaPaths(day);
+export async function loadTelephoningMediaPaths(paths: string[], signal: AbortSignal): Promise<Record<string, string>> {
   if (!paths.length) return {};
   const { urls } = MediaUrls.parse(await privateRequest('media', signal, { paths }));
   if (paths.some(path => !urls[path])) throw new Error('Missing course media');
   return urls;
+}
+
+export function loadTelephoningMedia(day: LessonDay, signal: AbortSignal): Promise<Record<string, string>> {
+  return loadTelephoningMediaPaths(telephoningMediaPaths(day), signal);
 }

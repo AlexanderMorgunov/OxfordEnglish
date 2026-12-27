@@ -3,9 +3,10 @@ import { navigationContext, navigationLayout } from './navigation';
 
 test.each([
   ['/', '/'],
-  ['/syllabus', '/'],
-  ['/placement', '/'],
-  ['/course/u02/day/u02.d90', '/'],
+  ['/courses', '/courses'],
+  ['/syllabus', '/courses'],
+  ['/placement', '/courses'],
+  ['/course/u02/day/u02.d90', '/courses'],
   ['/grammar/present-simple', '/grammar'],
   ['/vocabulary/text', '/vocabulary'],
   ['/games/lumi-road-of-lights/about', '/games'],
@@ -15,7 +16,7 @@ test.each([
   ['/settings/interface', '/settings'],
   ['/billing/success', '/pro'],
   ['/billing/fail', '/pro'],
-  ['/checkpoint/u01', '/'],
+  ['/checkpoint/u01', '/courses'],
   ['/credits', '/about'],
   ['/terms', null],
   ['/grammar-unrelated', null],
@@ -27,7 +28,8 @@ test('checkpoint origin selects Progress only for the explicit progress marker',
   expect(navigationContext('/checkpoint/u01', '?from=progress')).toBe(
     '/progress'
   );
-  expect(navigationContext('/checkpoint/u01', '?from=reader')).toBe('/');
+  expect(navigationContext('/checkpoint/u01', '?from=reader')).toBe('/courses');
+  expect(navigationContext('/', '?unit=u02')).toBe('/courses');
 });
 test('fit follows real geometry and switches to Sections for large labels or short viewports', () => {
   const size = {
@@ -35,7 +37,7 @@ test('fit follows real geometry and switches to Sections for large labels or sho
     height: 900,
     available: 1120,
     required: 1050,
-    labelWidth: 60,
+    bottomRequired: 350,
   };
   expect(navigationLayout(size)).toBe('wide');
   expect(navigationLayout({ ...size, required: 1200 })).toBe('bottom');
@@ -43,7 +45,7 @@ test('fit follows real geometry and switches to Sections for large labels or sho
     'bottom'
   );
   expect(
-    navigationLayout({ ...size, width: 390, available: 350, labelWidth: 120 })
+    navigationLayout({ ...size, width: 390, available: 350, bottomRequired: 420 })
   ).toBe('stacked');
   expect(navigationLayout({ ...size, height: 390 })).toBe('stacked');
 });

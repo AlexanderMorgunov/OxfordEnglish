@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useContentStore } from '@/content/store';
 import { useLearner } from '@/features/learner/store';
 import { useUiLang } from '@/features/i18n/uiLang';
@@ -11,13 +11,13 @@ export function useCourseData() {
   const load = content.load;
   const learner = useLearner();
   const lang = useUiLang((s) => s.lang);
-  const work = useCourseNavigation((s) => s.work);
+  const work = useCourseNavigation((s) => content.pack ? s.workByPack[content.pack.manifest.id] ?? null : null);
   const progress = useCourseProgress();
   useEffect(() => {
     void load();
   }, [load]);
   const packId = content.pack?.manifest.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (packId) useCourseNavigation.getState().prepare(packId);
   }, [packId]);
   const model = useMemo(

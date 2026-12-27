@@ -3,7 +3,7 @@ import { db } from '@/db/db';
 export function welcomeEntry(path: string): boolean {
   return (
     path === '/' ||
-    /^\/(course|syllabus|library|vocabulary|review|grammar|progress|settings)(?:\/|$)/.test(path)
+    /^\/(courses|course|syllabus|library|vocabulary|review|grammar|progress|settings)(?:\/|$)/.test(path)
   );
 }
 export async function newInstallation(): Promise<boolean> {

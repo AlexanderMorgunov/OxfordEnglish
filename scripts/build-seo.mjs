@@ -136,6 +136,7 @@ const ROUTES = [
   { key: 'feedback', index: false, title: 'Обратная связь | DayEnglish' },
   { key: 'review', index: false, title: 'Повторение слов | DayEnglish' },
   { key: 'progress', index: false, title: 'Мой прогресс | DayEnglish' },
+  { key: 'courses', index: false, title: 'Курсы английского | DayEnglish' },
   { key: 'syllabus', index: false, title: 'Весь курс английского A1–B2 | DayEnglish' },
   { key: 'vocabulary', index: false, title: 'Мой словарь | DayEnglish' },
   { key: 'capture', index: false, title: 'Сохранить фразу | DayEnglish' },
