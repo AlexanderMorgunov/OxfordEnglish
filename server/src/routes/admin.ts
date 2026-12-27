@@ -18,7 +18,7 @@ import { ErrorCode, IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC } from '../cont
 import { ipBucketLimiter } from '../rateLimit.js';
 import { CatalogSettingsSchema, catalogAt, type BillingCatalogStore } from '../billingCatalog.js';
 import { FeatureEditSchema, FeatureKeySchema, TesterIdSchema } from '../featureSettings.js';
-import type { GameRollout } from './features.js';
+import { featureReady, type GameRollout } from './features.js';
 import type { AccessStore } from '../accessStore.js';
 import { featureForm, featureFormScript, featureFormStyles } from '../adminFeaturesPage.js';
 
@@ -75,7 +75,7 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
   app.get('/v1/admin/features', async (c) => {
     try {
       const features = await Promise.all(FeatureKeySchema.options.map(async (key) => ({
-        key, ready: rollout.ready, settings: await rollout.store.get(key),
+        key, ready: featureReady(rollout, key), settings: await rollout.store.get(key),
       })));
       return c.json({ features });
     } catch {
@@ -109,7 +109,7 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
       });
       if (result.kind === 'missing') return c.json({ error: 'no_such_account', accountId: result.id }, 400);
       if (result.kind === 'conflict') return c.json({ error: 'feature_conflict' }, 409);
-      return c.json({ key: key.data, ready: rollout.ready, settings: result.settings });
+      return c.json({ key: key.data, ready: featureReady(rollout, key.data), settings: result.settings });
     } catch {
       return c.json({ error: 'feature_settings_unavailable' }, 503);
     }

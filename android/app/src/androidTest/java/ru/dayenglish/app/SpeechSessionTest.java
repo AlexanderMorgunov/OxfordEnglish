@@ -21,7 +21,8 @@ public class SpeechSessionTest {
         RecognitionListener listener;
         int starts, stops, cancels, destroys;
         boolean failStart;
-        @Override public void start() { starts++; if (failStart) throw new IllegalStateException(); }
+        int limit;
+        @Override public void start(int maxResults) { limit = maxResults; starts++; if (failStart) throw new IllegalStateException(); }
         @Override public void stop() { stops++; }
         @Override public void cancel() { cancels++; }
         @Override public void destroy() { destroys++; }
@@ -60,6 +61,28 @@ public class SpeechSessionTest {
             Result busy = new Result(); assertFalse(sessions.reserve("other", false, busy)); assertEquals("busy", busy.error);
             engine.listener.onResults(results("Take care.", "Take a car.")); assertEquals("Take care.", result.text); assertEquals(1, engine.destroys);
             assertEquals(1, result.completions); assertNull(result.error);
+        });
+    }
+    @Test public void roleCallGetsOnlyRequestedFinalAlternatives() {
+        main(() -> {
+            FakeEngine engine = new FakeEngine();
+            ArrayList<String> received = new ArrayList<>();
+            SpeechSession sessions = new SpeechSession(new Handler(Looper.getMainLooper()), (local, listener) -> {
+                engine.listener = listener;
+                return engine;
+            });
+            Result result = new Result() {
+                @Override public int maxResults() { return 3; }
+                @Override public void alternatives(ArrayList<String> values) { received.addAll(values); }
+            };
+            sessions.reserve("call", false, result);
+            sessions.permitted("call", true);
+            assertEquals(3, engine.limit);
+            engine.listener.onPartialResults(results("home", "wrong partial"));
+            engine.listener.onResults(results("home", " hall ", "hole", "fourth"));
+            engine.listener.onResults(results("old", "late"));
+            assertEquals("home", result.text);
+            assertEquals(Arrays.asList("hall", "hole"), received);
         });
     }
     @Test public void backgroundCancelDestroysAndOldCallbacksCannotAffectNewSession() {

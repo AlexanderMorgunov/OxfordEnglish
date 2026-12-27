@@ -227,6 +227,7 @@ export const WordToken = memo(function WordToken({
   lessonTarget,
   tokenId,
   phrase,
+  presentation,
 }: {
   word: string;
   /** The vocabulary identity (status/glossary/save/pronounce), with edge apostrophes stripped so
@@ -242,6 +243,7 @@ export const WordToken = memo(function WordToken({
   /** This token is inside a saved phrase → underline it as *learning* (gated on the coloring setting,
    *  like word status). Wins over the word's own `new` status on the same token. */
   phrase?: boolean;
+  presentation?: 'call';
 }) {
   const canSpeak = useSpeechAvailable();
   const lookup = lookupWord ?? word;
@@ -254,7 +256,7 @@ export const WordToken = memo(function WordToken({
   const setStatus = useVocabStore((s) => s.setStatus);
   const lang = useUiLang((s) => s.lang);
   const [meaningDraft, setMeaningDraft] = useState<string | null>(null);
-  const modern = Boolean(helpTargetId || lessonTarget);
+  const modern = Boolean(helpTargetId || lessonTarget || presentation === 'call');
   const savingWord = useRef(false);
   const [wordSave, setWordSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [fetched, setFetched] = useState<string | null>(null);

@@ -15,8 +15,8 @@ export const PUBLIC_PACK_BASE = '/packs/dev-english-a2';
 export const GRAMMAR_URL = `${PUBLIC_PACK_BASE}/grammar.json`;
 
 /** Resolve a pack-relative MediaRef.src to a fetchable URL. */
-export function packMediaUrl(src: string): string {
-  return `${PUBLIC_PACK_BASE}/${src.replace(/^\//, '')}`;
+export function packMediaUrl(src: string, base = PUBLIC_PACK_BASE): string {
+  return `${base}/${src.replace(/^\//, '')}`;
 }
 
 export type LoadedUnit = UnitIndex & { days: Day[] };
@@ -82,7 +82,7 @@ async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
   }
 }
 
-async function loadDays(dayIds: string[], controller: AbortController): Promise<Day[]> {
+async function loadDays(base: string, dayIds: string[], controller: AbortController): Promise<Day[]> {
   const parsed = new Array<Day>(dayIds.length);
   let next = 0;
   const worker = async () => {
@@ -90,7 +90,7 @@ async function loadDays(dayIds: string[], controller: AbortController): Promise<
       const index = next++;
       try {
         parsed[index] = Day.parse(await fetchJson(
-          `${PUBLIC_PACK_BASE}/days/${dayIds[index]}.json`, controller.signal
+          `${base}/days/${dayIds[index]}.json`, controller.signal
         ));
       } catch (error) {
         // Drain aborted workers before a manual retry can start another batch.
@@ -103,17 +103,17 @@ async function loadDays(dayIds: string[], controller: AbortController): Promise<
   return parsed;
 }
 
-async function loadPack(controller: AbortController): Promise<LoadedPack> {
+async function loadPack(base: string, controller: AbortController): Promise<LoadedPack> {
   const [manifestRaw, courseRaw] = await Promise.all([
-    fetchJson(`${PUBLIC_PACK_BASE}/manifest.json`, controller.signal),
-    fetchJson(`${PUBLIC_PACK_BASE}/course.json`, controller.signal),
+    fetchJson(`${base}/manifest.json`, controller.signal),
+    fetchJson(`${base}/course.json`, controller.signal),
   ]);
   const manifest = PackManifest.parse(manifestRaw);
   const course = CourseIndex.parse(courseRaw);
-  courseSnapshot = course;
+  if (base === PUBLIC_PACK_BASE) courseSnapshot = course;
 
   const dayIds = course.units.flatMap((u) => u.dayIds);
-  const parsed = await loadDays(dayIds, controller);
+  const parsed = await loadDays(base, dayIds, controller);
   const days = new Map(parsed.map((d) => [d.id, d]));
 
   const units: LoadedUnit[] = course.units.map((u) => ({
@@ -127,7 +127,7 @@ async function loadPack(controller: AbortController): Promise<LoadedPack> {
   // Grammar reference is optional — the pack works without it.
   let grammar: GrammarArticle[] = [];
   try {
-    grammar = await loadGrammarOnly();
+    if (base === PUBLIC_PACK_BASE) grammar = await loadGrammarOnly();
   } catch {
     grammar = [];
   }
@@ -135,10 +135,10 @@ async function loadPack(controller: AbortController): Promise<LoadedPack> {
   return { manifest, course, units, days, grammar };
 }
 
-export async function loadPublicPack(): Promise<LoadedPack> {
+export async function loadPublicPack(base = PUBLIC_PACK_BASE): Promise<LoadedPack> {
   const controller = new AbortController();
   try {
-    return await loadPack(controller);
+    return await loadPack(base, controller);
   } finally {
     controller.abort();
   }

@@ -8,9 +8,11 @@ export const featureFormStyles = `
 `;
 
 export const featureForm = `
-<fieldset id="features" lang="ru"><legend>Функции · Каталог игр</legend>
+<fieldset id="features" lang="ru"><legend>Функции</legend>
+  <label for="feature-key">Функция</label>
+  <select id="feature-key"><option value="games_catalog">Каталог игр</option><option value="telephoning_course">English for Telephoning</option></select>
   <p id="feature-current">Введите токен, чтобы загрузить настройки.</p>
-  <p id="feature-readiness" hidden>Игровой модуль или каталог ещё не настроен на сервере.</p>
+  <p id="feature-readiness" hidden>Функция ещё не настроена на сервере.</p>
   <form id="feature-form">
     <fieldset id="feature-fields" disabled>
       <legend>Режим после сохранения</legend>
@@ -37,6 +39,7 @@ export const featureForm = `
 export const featureFormScript = `
   const featureURL = '/v1/admin/features';
   const featureForm = $('feature-form');
+  const featureKey = $('feature-key');
   const featureMode = featureForm.elements.namedItem('feature-mode');
   const featureInput = $('feature-id');
   const androidCheckbox = $('feature-android');
@@ -60,12 +63,13 @@ export const featureFormScript = `
     const editable = Boolean(featureSaved) && !featureBusy;
     $('feature-fields').disabled = !editable;
     $('feature-load').disabled = !tok() || featureBusy;
+    featureKey.disabled = featureBusy;
     $('feature-save').disabled = !editable || featureConflict || !featureDirty() || Boolean(featureInput.value.trim());
     $('feature-reset').disabled = !editable || !featureHasDraft();
     const count = featureIds.length;
     const audience = {
-      off: 'После сохранения игры будут закрыты для всех.',
-      testing: count ? 'Доступ получат только тестировщики из списка (' + count + ').' : 'Список пуст. Игры будут закрыты для всех.',
+      off: 'После сохранения функция будет закрыта для всех.',
+      testing: count ? 'Доступ получат только тестировщики из списка (' + count + ').' : 'Список пуст. Функция будет закрыта для всех.',
       public: 'Доступ получат все, включая гостей.',
     };
     $('feature-audience').textContent = featureSaved ? audience[featureMode.value] : '';
@@ -145,14 +149,22 @@ export const featureFormScript = `
     featureStatus('Загружаем настройки…');
     return featureRequest('', {}, (response, data) => {
       if (!response.ok) throw new Error();
-      const game = data.features.find((item) => item.key === 'games_catalog');
-      if (!game) throw new Error();
-      showFeature(game);
+      const feature = data.features.find((item) => item.key === featureKey.value);
+      if (!feature) throw new Error();
+      showFeature(feature);
       featureStatus('Настройки загружены.');
     }, 'Не удалось загрузить настройки. Повторите попытку.');
   }
   $('feature-load').onclick = () => {
     if (!featureHasDraft() || confirm('Загрузить сохранённые настройки и сбросить черновик?')) loadFeatures();
+  };
+  featureKey.onchange = () => {
+    if (featureHasDraft() && !confirm('Переключить функцию и сбросить черновик?')) {
+      featureKey.value = featureSaved.key;
+      return;
+    }
+    resetFeatureAuth();
+    if (tok()) loadFeatures();
   };
   $('feature-reset').onclick = () => { resetFeatureDraft(); featureStatus('Черновик сброшен.'); };
   featureForm.onchange = updateFeatureControls;
@@ -171,7 +183,7 @@ export const featureFormScript = `
     if (featureIds.length >= 100) return featureInputError('В списке может быть до 100 аккаунтов.');
     featureInputError('');
     featureStatus('Проверяем аккаунт…');
-    void featureRequest('/games_catalog/check-account', {
+    void featureRequest('/' + featureKey.value + '/check-account', {
       method: 'POST', body: JSON.stringify({ accountId: id }),
     }, (response) => {
       if (response.status === 404) {
@@ -192,12 +204,12 @@ export const featureFormScript = `
     if ((mode !== featureSaved.settings.mode && mode !== 'testing') ||
         (mode === 'public' && androidCheckbox.checked && !featureSaved.settings.androidEnabled)) {
       const question = mode === 'public'
-        ? (androidCheckbox.checked ? 'Открыть игры всем на сайте и в Android?' : 'Открыть игры всем на сайте?')
-        : 'Закрыть доступ к каталогу игр для всех?';
+        ? (androidCheckbox.checked ? 'Открыть функцию всем на сайте и в Android?' : 'Открыть функцию всем на сайте?')
+        : 'Закрыть доступ к функции для всех?';
       if (!confirm(question)) return;
     }
     featureStatus('Сохраняем изменения…');
-    void featureRequest('/games_catalog', {
+    void featureRequest('/' + featureKey.value, {
       method: 'POST',
       body: JSON.stringify({ mode, androidEnabled: androidCheckbox.checked, testAccountIds: featureIds, expectedRevision: featureSaved.settings.revision }),
     }, (response, data) => {

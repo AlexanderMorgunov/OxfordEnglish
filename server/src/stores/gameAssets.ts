@@ -6,8 +6,7 @@ export type GameAssetSigner = (
   ttlSeconds: number
 ) => Promise<string | null>;
 let client: S3Client | undefined;
-export const signGameAsset: GameAssetSigner = async (key, ttlSeconds) => {
-  const bucket = process.env.GAMES_S3_BUCKET;
+export async function signPrivateAsset(bucket: string | undefined, key: string, ttlSeconds: number): Promise<string | null> {
   if (!bucket) return null;
   client ??= new S3Client({
     region: process.env.S3_REGION ?? 'ru-central1',
@@ -26,4 +25,6 @@ export const signGameAsset: GameAssetSigner = async (key, ttlSeconds) => {
     }),
     { expiresIn: ttlSeconds }
   );
-};
+}
+
+export const signGameAsset: GameAssetSigner = (key, ttlSeconds) => signPrivateAsset(process.env.GAMES_S3_BUCKET, key, ttlSeconds);

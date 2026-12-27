@@ -1,25 +1,46 @@
-/// <reference types="vitest/config" />
+
 import { fileURLToPath, URL } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { defineConfig, loadEnv } from 'vite';
+import { readFileSync, rmSync } from 'node:fs';
+import { resolve, relative, isAbsolute, join } from 'node:path';
+import { loadEnv } from 'vite';
+import type { ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const pkg = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
 ) as { version: string };
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  let privatePackOutput: string | undefined;
   const apiBase = process.env.VITE_API_BASE ?? loadEnv(mode, process.cwd(), 'VITE_API_BASE').VITE_API_BASE;
   const proxyPrefix = `/__dayenglish_api/${encodeURIComponent(apiBase?.replace(/\/$/, '') ?? '')}`;
-  const proxy = apiBase && /^https?:\/\//.test(apiBase) ? {
+  const accountProxy = apiBase && /^https?:\/\//.test(apiBase) ? {
     [proxyPrefix]: {
       target: apiBase.replace(/\/$/, ''),
       changeOrigin: true,
       rewrite: (path: string) => path.slice(proxyPrefix.length),
     },
   } : undefined;
+  const pilotEnv = loadEnv(mode, process.cwd(), 'AI_CALL_LOCAL_PILOT');
+  const pilot = command === 'serve' && mode === 'development' &&
+    (process.env.AI_CALL_LOCAL_PILOT ?? pilotEnv.AI_CALL_LOCAL_PILOT) === 'true';
+  const pilotPort = Number(process.env.AI_CALL_LOCAL_PILOT_PORT ?? pilotEnv.AI_CALL_LOCAL_PILOT_PORT ?? 4202);
+  const pilotOrigin = `http://127.0.0.1:${Number.isInteger(pilotPort) && pilotPort > 0 && pilotPort < 65536 ? pilotPort : 4202}`;
+  const proxy: Record<string, ProxyOptions> = { ...accountProxy, ...(pilot ? {
+    '/__ai_call_pilot': {
+      target: pilotOrigin, changeOrigin: true,
+      rewrite: (path: string) => path.replace(/^\/__ai_call_pilot/, ''),
+      configure: (server) => {
+        server.on('proxyReq', (request, incoming) => {
+          const origin = incoming.headers.origin;
+          if (origin && /^http:\/\/(localhost|127\.0\.0\.1):517[34]$/.test(origin)) request.setHeader('origin', pilotOrigin);
+        });
+      },
+    },
+  } : {}) };
   return {
   server: {
     proxy,
@@ -27,12 +48,27 @@ export default defineConfig(({ mode }) => {
   },
   preview: { proxy },
   define: {
+    __AI_CALL_LOCAL_PILOT__: JSON.stringify(pilot),
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
     react(),
     tailwindcss(),
+    {
+      name: 'exclude-private-telephoning-pack',
+      apply: 'build',
+      configResolved(config) {
+        const output = resolve(config.root, config.build.outDir);
+        const target = resolve(output, 'packs/english-for-telephoning');
+        const outputRelative = relative(config.root, output);
+        if (!outputRelative || isAbsolute(outputRelative) || outputRelative.startsWith('..') || relative(output, target) !== join('packs', 'english-for-telephoning')) throw new Error('Unexpected private pack output');
+        privatePackOutput = target;
+      },
+      closeBundle() {
+        if (privatePackOutput) rmSync(privatePackOutput, { recursive: true, force: true });
+      },
+    },
     VitePWA({
       // 'autoUpdate', not 'prompt': the SW self-activates (skipWaiting + clientsClaim) and the page
       // reloads onto the fresh build. This is what heals a client stuck on an OLD cached SW — a
@@ -135,6 +171,7 @@ export default defineConfig(({ mode }) => {
   },
   test: {
     globals: true,
+    exclude: [...configDefaults.exclude, 'docs/**', '.planning/**', '.agents/**'],
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     css: true,

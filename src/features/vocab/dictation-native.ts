@@ -6,7 +6,7 @@ import type { DictationCapability, DictationMode, DictationSession, DictationUpd
 interface NativeSpeech {
   probe(options: { session: string }): Promise<Omit<DictationCapability, 'native' | 'install'>>;
   cancelProbe(options: { session: string }): Promise<void>;
-  start(options: { session: string; mode: DictationMode }): Promise<{ text: string }>;
+  start(options: { session: string; mode: DictationMode; alternatives?: boolean }): Promise<{ text: string; alternatives?: string[] }>;
   stop(options: { session: string }): Promise<void>;
   cancel(options: { session: string }): Promise<void>;
   addListener(event: 'update', listener: (event: DictationUpdate & { session: string }) => void): Promise<PluginListenerHandle>;
@@ -22,7 +22,8 @@ export async function probeNativeDictation(signal: AbortSignal): Promise<Dictati
   } finally { cancel(); signal.removeEventListener('abort', cancel); }
 }
 
-export function startNativeDictation(mode: DictationMode, update: (value: DictationUpdate) => void, release: () => void): DictationSession {
+export function startNativeDictation(mode: DictationMode, update: (value: DictationUpdate) => void, release: () => void,
+  matches?: (text: string) => boolean): DictationSession {
   const session = crypto.randomUUID();
   let resolve!: (text: string) => void, reject!: (error: DictationError) => void;
   const result = new Promise<string>((done, fail) => { resolve = done; reject = fail; });
@@ -56,11 +57,15 @@ export function startNativeDictation(mode: DictationMode, update: (value: Dictat
       });
       if (settled) { await handle.remove(); return; }
       listener = handle;
-      const response = await api.start({ session, mode });
+      const response = await api.start({ session, mode, ...(matches ? { alternatives: true } : {}) });
       release();
       if (settled) return;
       settled = true; clean();
-      if (!response.text.trim()) reject(new DictationError('empty')); else resolve(response.text.trim());
+      const text = response.text.trim();
+      if (!text) { reject(new DictationError('empty')); return; }
+      const other = matches && response.alternatives && !matches(text)
+        ? response.alternatives.slice(0, 2).map(value => value.trim()).find(matches) : undefined;
+      resolve(other ?? text);
     } catch (error) {
       release();
       if (!settled) { settled = true; clean(); reject(dictationError(error)); }

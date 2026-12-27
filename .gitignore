@@ -15,12 +15,18 @@ npm-debug.log*
 # The root packs/ dir is the BYOC drop zone for LOCAL packs only and is
 # ignored entirely, so a user's licensed material can never reach git.
 /packs/
+/public/packs/english-for-telephoning/
+/server/third-party/telephoning/
 /skinBagNotes/
 
 # --- Private strategy/monetization plan: keep out of the public repo ---
 # Internal planning / strategy / design docs — private, never in the public repo.
 # (DESIGN_DOC.md and README.md live at the repo root and stay tracked.)
 /docs/
+
+# Share GSD settings while keeping planning, research and evidence local.
+/.planning/*
+!/.planning/config.json
 
 # --- Content Forge authoring tool: large/derived data, never committed ---
 tools/content-forge/node_modules/

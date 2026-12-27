@@ -33,6 +33,24 @@ test('loading the catalog does not claim payment is unavailable', () => {
   expect(screen.getByRole('button', { name: 'Попробовать 14 дней' })).toBeEnabled();
 });
 
+test('the call offer deep-link focuses and scrolls to period selection and sign-in to pay', async () => {
+  plans.mockResolvedValue(catalog);
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+  try {
+    render(<MemoryRouter initialEntries={['/pro#pro-purchase']}><ProPage /></MemoryRouter>);
+    const purchase = screen.getByRole('region', { name: 'Выбор периода и оплата' });
+    expect(await screen.findByRole('group', { name: 'Выберите срок доступа' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Войти и выбрать оплату' })).toBeEnabled();
+    await vi.waitFor(() => expect(purchase).toHaveFocus());
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+  } finally {
+    if (descriptor) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+});
+
 test('a failed lookup can recover without presenting a server outage as unavailable product', async () => {
   plans.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(catalog);
   open();

@@ -1,8 +1,10 @@
 package ru.dayenglish.app;
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -19,6 +21,17 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class EnglishSpeechPluginTest {
+    @Test public void onlyCallRepliesRequestLongerPauses() {
+        Intent call = EnglishSpeechPlugin.intent(3);
+        Intent word = EnglishSpeechPlugin.intent(1);
+        for (String key : new String[] {
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS }) {
+            assertEquals(3500L, call.getLongExtra(key, -1L));
+            assertFalse(word.hasExtra(key));
+        }
+    }
+
     private static class Call extends PluginCall {
         final CountDownLatch done = new CountDownLatch(1);
         String error;
@@ -37,7 +50,7 @@ public class EnglishSpeechPluginTest {
     }
     private static class Engine implements SpeechSession.Engine {
         int starts, destroys;
-        @Override public void start() { starts++; }
+        @Override public void start(int maxResults) { starts++; }
         @Override public void stop() {}
         @Override public void cancel() {}
         @Override public void destroy() { destroys++; }

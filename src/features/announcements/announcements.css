@@ -39,15 +39,22 @@
   font-weight: 700;
   line-height: 1.2;
 }
+.release-card .release-copy h2 {
+  font-size: var(--text-2xl);
+  overflow-wrap: anywhere;
+}
 .release-copy p:not(.release-label),
 .release-history p {
   margin-top: 0.4rem;
   font-size: var(--text-sm);
   line-height: 1.5;
 }
+.release-card .release-copy p:not(.release-label) {
+  font-size: var(--text-lg);
+}
 .release-label {
   color: var(--color-content);
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 .release-action,
@@ -68,6 +75,10 @@
   font-size: var(--text-sm);
   font-weight: 650;
   text-decoration: none;
+}
+.release-card .release-action {
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
 }
 .release-action:hover,
 .release-dismiss:hover {

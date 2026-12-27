@@ -1,4 +1,5 @@
 export type DictationMode = 'local' | 'system';
+export type SpeechQuality = 'dictation' | 'command';
 export type DictationPhase = 'starting' | 'listening' | 'finishing';
 export type LocalDictation = 'ready' | 'unknown' | 'downloadable' | 'downloading' | 'unavailable';
 export type DictationCapability = { local: LocalDictation; system: boolean; install: boolean; native: boolean };

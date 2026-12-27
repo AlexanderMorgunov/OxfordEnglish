@@ -2,7 +2,7 @@ import { useUiLang } from '@/features/i18n/uiLang';
 import { Button, Card } from '@/shared/ui';
 import { useContentStore } from '@/content/store';
 
-export function ContentLoadError() {
+export function ContentLoadError({ retry }: { retry?: () => Promise<void> } = {}) {
   const ru = useUiLang((s) => s.lang) === 'ru';
   const load = useContentStore((s) => s.load);
   return (
@@ -17,7 +17,7 @@ export function ContentLoadError() {
             : 'Check your internet connection and try again. Your progress is saved on this device.'}
         </p>
       </div>
-      <Button className="mt-4" onClick={() => void load()}>
+      <Button className="mt-4" onClick={() => void (retry ?? load)()}>
         {ru ? 'Повторить загрузку' : 'Retry loading'}
       </Button>
     </Card>

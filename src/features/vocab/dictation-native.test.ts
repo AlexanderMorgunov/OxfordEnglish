@@ -12,6 +12,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 const ticks = async () => { for (let index = 0; index < 5; index++) await Promise.resolve(); };
+test('role calls ask for final alternatives and accept only a matching full transcript', async () => {
+  api.start.mockResolvedValueOnce({ text: 'at the home', alternatives: ['at the hole', 'at the hall'] });
+  const match = (text: string) => text === 'at the hall';
+  const role = startNativeDictation('system', vi.fn(), vi.fn(), match);
+  await expect(role.result).resolves.toBe('at the hall');
+  expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ alternatives: true }));
+  api.start.mockResolvedValueOnce({ text: 'at the home', alternatives: ['hall'] });
+  await expect(startNativeDictation('system', vi.fn(), vi.fn(), match).result).resolves.toBe('at the home');
+  api.start.mockResolvedValueOnce({ text: 'at the home' });
+  await expect(startNativeDictation('system', vi.fn(), vi.fn(), match).result).resolves.toBe('at the home');
+});
 test('cancel during listener registration never calls Start; late handle removed and native destroy acknowledgment owns release', async () => {
   let registered!: (value: { remove: typeof remove }) => void, acknowledge!: () => void;
   api.addListener.mockReturnValue(new Promise(resolve => { registered = resolve; }));

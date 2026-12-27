@@ -47,6 +47,16 @@
 .course-page-title .course-total {
   flex: 0 1 auto;
 }
+.course-page h1.telephoning-title {
+  font-size: var(--text-2xl);
+}
+@media (max-width: 480px) {
+  .course-topic.telephoning-topic {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+  }
+}
 .course-button {
   display: inline-flex;
   max-width: 100%;

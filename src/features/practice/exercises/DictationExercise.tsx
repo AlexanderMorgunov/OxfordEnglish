@@ -1,6 +1,6 @@
 import { useExerciseState } from './useExerciseState';
 import type { Exercise } from '@/content/schema';
-import { packMediaUrl } from '@/content/loader';
+import { usePackMediaUrl } from '@/content/media-base';
 import { Button, Console, Input } from '@/shared/ui';
 import { checkAnswer } from '../normalize';
 import { useUiLang } from '@/features/i18n/uiLang';
@@ -14,6 +14,7 @@ type Props = {
 };
 
 export function DictationExercise({ exercise, onSolved }: Props) {
+  const packMediaUrl = usePackMediaUrl();
   const lang = useUiLang((s) => s.lang);
   const ru = lang === 'ru';
   const [value, setValue] = useExerciseState(exercise.id, 'answer', '');
