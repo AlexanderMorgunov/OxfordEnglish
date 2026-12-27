@@ -175,7 +175,7 @@ function LessonDay({ telephoning }: { telephoning: boolean }) {
   }, [hydrate, scopeRevision]);
 
   useEffect(() => {
-    if (!telephoning && status === 'ready' && pack && unit && day) useCourseNavigation.getState().openDay(pack.manifest.id, unit.id, day.id);
+    if (status === 'ready' && pack && unit && day) useCourseNavigation.getState().openDay(pack.manifest.id, unit.id, day.id);
   }, [status, pack, unit, day, telephoning]);
 
   if (status === 'idle' || status === 'loading') {
@@ -208,7 +208,7 @@ function LessonDay({ telephoning }: { telephoning: boolean }) {
 
   return (
     <article className="reading-column">
-      <Link to={telephoning ? '/syllabus?course=telephoning' : `/?unit=${encodeURIComponent(unitId ?? '')}${fromReader ? '&from=reader' : ''}`} className="mb-4 inline-flex min-h-11 items-center text-sm text-teal underline">← {telephoning ? 'English for Telephoning' : ru ? 'К дням темы' : 'Back to topic days'}</Link>
+      <Link to={telephoning ? `/syllabus?course=telephoning${fromReader ? '&from=reader' : ''}` : `/?unit=${encodeURIComponent(unitId ?? '')}${fromReader ? '&from=reader' : ''}`} className="mb-4 inline-flex min-h-11 items-center text-sm text-teal underline">← {telephoning ? 'English for Telephoning' : ru ? 'К дням темы' : 'Back to topic days'}</Link>
       <Eyebrow className="mb-3.5">{ru ? 'учебный день' : 'learning day'} · {day.id}</Eyebrow>
       <h1 className="mb-10 text-2xl font-bold tracking-tight text-balance">
         {tr(day.title, lang)}

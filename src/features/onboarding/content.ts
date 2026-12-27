@@ -37,7 +37,7 @@ const tours: Record<string, Omit<TourDefinition, 'key'>> = {
       step(
         'Начните с одного дня',
         'Здесь ваш следующий шаг. Откройте день или продолжите тот, который уже начали.',
-        '.course-resume',
+        '.learning-current-card, .course-resume',
         ['today-continue']
       ),
       step(
@@ -47,9 +47,16 @@ const tours: Record<string, Omit<TourDefinition, 'key'>> = {
       ),
       step(
         'Весь курс — рядом',
-        'Темы собраны по уровням A1–B2. Можно посмотреть маршрут и вернуться к своему дню.',
-        'main a[href^="/syllabus"]'
+        'Откройте программу текущего курса или вкладку «Курсы». Просмотр программы не меняет ваш рабочий день.',
+        'main a[href^="/syllabus"], main a[href="/courses"]'
       ),
+    ],
+  },
+  courses: {
+    title: 'Курсы',
+    steps: [
+      step('Выберите программу', 'Основной и доступные специальные курсы имеют независимый прогресс.', '.learning-catalogue-card'),
+      step('Продолжайте в своём темпе', 'Просмотр программы сохраняет текущий курс. Открытие урока делает его рабочим.', '.learning-catalogue-card .learning-actions'),
     ],
   },
   syllabus: {
@@ -57,7 +64,7 @@ const tours: Record<string, Omit<TourDefinition, 'key'>> = {
     steps: [
       step(
         'Раскройте нужный уровень',
-        'A1, A2, B1 и B2 раскрываются отдельно. Начинать строго с первой темы не обязательно.',
+        'Уровни раскрываются отдельно. Начинать строго с первой темы не обязательно.',
         '.course-level-toggle'
       ),
       step(

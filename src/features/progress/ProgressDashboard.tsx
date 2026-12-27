@@ -79,7 +79,8 @@ export function ProgressDashboard() {
   const lang = useUiLang((s) => s.lang),
     ru = lang === 'ru';
   const { status, pack, load } = useContentStore();
-  const work = useCourseNavigation((s) => s.work);
+  const work = useCourseNavigation((s) => pack ? s.workByPack[pack.manifest.id] ?? null : null);
+  const activePackId = useCourseNavigation((s) => s.activePackId);
   const recommended = useLearner((s) => s.recommendedUnitId);
   const attempts = useProgressResource(readAttempts);
   const vocabulary = useProgressResource(readVocabulary);
@@ -116,11 +117,12 @@ export function ProgressDashboard() {
   const resumeHref = candidate
     ? `/course/${encodeURIComponent(candidate.unit.id)}/day/${encodeURIComponent(candidate.day.id)}`
     : '/syllabus';
+  const otherCourseSelected = !!activePackId && !!pack && activePackId !== pack.manifest.id;
   const resume = (
-    <Link to={resumeHref} className="pr-resume">
+    <Link to={otherCourseSelected ? '/' : resumeHref} className="pr-resume">
       <span>
         <strong>
-          {candidate
+          {otherCourseSelected ? ru ? 'К текущему курсу' : 'Back to current course' : candidate
             ? model?.explicit || candidate.progress.state === 'in-progress'
               ? ru
                 ? 'Продолжить день'
@@ -133,7 +135,7 @@ export function ProgressDashboard() {
               : 'Open learning path'}
         </strong>
         <small>
-          {candidate
+          {otherCourseSelected ? ru ? 'Продолжите занятие на странице «Сегодня»' : 'Continue your lesson on Today' : candidate
             ? tr(candidate.day.title, lang)
             : model?.allDone
               ? ru

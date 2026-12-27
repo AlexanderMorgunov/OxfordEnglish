@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { tourFor } from './content';
 const routes = [
   '/',
+  '/courses',
   '/syllabus',
   '/course/u00/day/u00.d01',
   '/course/u02/day/u02.d90',

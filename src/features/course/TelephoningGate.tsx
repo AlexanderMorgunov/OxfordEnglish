@@ -16,7 +16,7 @@ export function TelephoningGate({ children }: { children: ReactNode }) {
     <p>{denied ? (ru ? 'Этот курс пока недоступен для вашего аккаунта.' : 'This course is currently unavailable to your account.') : (ru ? 'Не удалось проверить доступ к курсу.' : 'Could not check course access.')}</p>
     <div className="mt-4 flex flex-wrap gap-2">
       {!denied && <Button onClick={() => void refreshGameAvailability()}>{ru ? 'Повторить' : 'Retry'}</Button>}
-      <Link className="course-button course-quiet" to="/syllabus">{ru ? 'К курсам' : 'Back to courses'}</Link>
+      <Link className="course-button course-quiet" to="/courses">{ru ? 'К курсам' : 'Back to courses'}</Link>
     </div>
   </section>;
 }
