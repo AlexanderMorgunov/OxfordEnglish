@@ -113,7 +113,8 @@ export function planTurn(previous: CallState, intent: IntentData, text: string, 
     state.timeEvidence = text;
     state.offeredTime = null;
     required.confirmTime = time;
-    parts.push(`${timeWords(time)[0].toUpperCase() + timeWords(time).slice(1)} works for me.`);
+    const words = timeWords(time);
+    parts.push(`${words.charAt(0).toUpperCase() + words.slice(1)} works for me.`);
   }
   function offer(time: number) {
     state.agreedTime = null;

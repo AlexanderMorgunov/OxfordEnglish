@@ -17,10 +17,10 @@ const scenariosByDay = new Map(GUIDED_SCENARIOS.map(scenario => [scenario.day, s
 if (scenariosByDay.size + 1 !== days.length) throw new Error('Private scenario catalog and pack disagree');
 for (const day of days) {
   const roleCalls = day.sections.filter(section => section.type === 'reading' && section.roleCall?.required);
-  const freeCalls = day.sections.filter(section => section.type === 'reading' && section.adaptiveCall);
+  const freeCalls = day.sections.flatMap(section => section.type === 'reading' && section.adaptiveCall ? [section.adaptiveCall] : []);
   const guideIndex = day.sections.findIndex(section => section.type === 'phrase-guide');
   if (roleCalls.length !== 1 || freeCalls.length !== 1 || guideIndex < 1 || day.sections[guideIndex - 1]?.type !== 'listening') throw new Error(`Incomplete course day: ${day.id}`);
-  const call = freeCalls[0]?.adaptiveCall;
+  const call = freeCalls[0];
   if (!call) throw new Error(`Free call missing: ${day.id}`);
   const scenario = scenariosByDay.get(day.id);
   const isBen = day.id === 'tel-02.d01';
