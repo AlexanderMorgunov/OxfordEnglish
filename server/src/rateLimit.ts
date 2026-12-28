@@ -29,7 +29,7 @@ const SWEEP_AT = 5000; // prune idle (fully-refilled) buckets once the map grows
 /** Per-IP token bucket, in-memory (per container instance). Refills continuously; a request costs one token,
  *  a request with an empty bucket gets 429 `rate_limited`. Buckets that have refilled to capacity carry no
  *  state and are swept when the map grows, so it can't leak. */
-export function ipBucketLimiter(capacity: number, refillPerSec: number): MiddlewareHandler {
+export function ipBucketLimiter(capacity: number, refillPerSec: number, charge: (c: Context) => boolean = () => true): MiddlewareHandler {
   const buckets = new Map<string, Bucket>();
   const level = (b: Bucket, now: number) => Math.min(capacity, b.tokens + ((now - b.updatedAt) / 1000) * refillPerSec);
 
@@ -42,9 +42,11 @@ export function ipBucketLimiter(capacity: number, refillPerSec: number): Middlew
     const tokens = level(buckets.get(ip) ?? { tokens: capacity, updatedAt: now }, now);
     if (tokens < 1) {
       buckets.set(ip, { tokens, updatedAt: now });
-      return Response.json({ error: { code: ErrorCode.RateLimited } }, { status: 429 });
+      return Response.json({ error: { code: ErrorCode.RateLimited } }, {
+        status: 429, headers: { 'Retry-After': String(Math.ceil((1 - tokens) / refillPerSec)) },
+      });
     }
-    buckets.set(ip, { tokens: tokens - 1, updatedAt: now });
+    if (charge(c)) buckets.set(ip, { tokens: tokens - 1, updatedAt: now });
     return next();
   };
 }

@@ -86,10 +86,39 @@ export class YdbAuthStore implements AuthStore {
     return rows[0] ? { verifierHash: str(rows[0].verifier_hash) } : null;
   }
 
-  /** A count, never the ids — the admin surface must not become a way to enumerate the user base. */
+  /** Account IDs are projected separately for authenticated owner-only administration. */
   async countAccounts(): Promise<number> {
     const [rows] = await query('SELECT COUNT(*) AS n FROM accounts;');
     return rows[0] ? num(rows[0].n) : 0;
+  }
+  async listAdminAccounts(after: string, limit: number) {
+    const [rows] = await query(
+      'DECLARE $a AS Utf8; DECLARE $n AS Uint64; SELECT account_id, created_at FROM accounts WHERE account_id > $a ORDER BY account_id LIMIT $n;',
+      { $a: T.utf8(after), $n: T.uint64(limit) }
+    );
+    const ids = rows.map(row => str(row.account_id));
+    if (!ids.length) return [];
+    const [devices] = await query(
+      'DECLARE $ids AS List<Utf8>; SELECT account_id, MAX(last_seen_at) AS last_seen FROM devices WHERE account_id IN $ids GROUP BY account_id;',
+      { $ids: T.fromNative(Types.list(Types.UTF8), ids) }
+    );
+    const seen = new Map(devices.map(row => [str(row.account_id), row.last_seen == null ? null : tsMs(row.last_seen)]));
+    return rows.map(row => ({
+      accountId: str(row.account_id), createdAt: row.created_at == null ? null : tsMs(row.created_at),
+      lastAuthAt: seen.get(str(row.account_id)) ?? null,
+    }));
+  }
+  async getAdminAccount(accountId: string) {
+    const [rows] = await query(
+      'DECLARE $a AS Utf8; SELECT created_at FROM accounts WHERE account_id=$a;',
+      { $a: T.utf8(accountId) }
+    );
+    if (!rows[0]) return null;
+    const [devices] = await query(
+      'DECLARE $a AS Utf8; SELECT MAX(last_seen_at) AS last_seen FROM devices WHERE account_id=$a;',
+      { $a: T.utf8(accountId) }
+    );
+    return { accountId, createdAt: rows[0].created_at == null ? null : tsMs(rows[0].created_at), lastAuthAt: devices[0]?.last_seen == null ? null : tsMs(devices[0].last_seen) };
   }
 
   async createAccount(accountId: string, verifierHash: string): Promise<boolean> {

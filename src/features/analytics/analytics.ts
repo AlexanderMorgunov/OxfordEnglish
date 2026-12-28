@@ -89,6 +89,7 @@ export async function track(
   event: string,
   props?: AnalyticsEvent['props']
 ): Promise<void> {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dayenglish-activity', { detail: event }));
   // Mirror conversions to Metrica independently of the custom endpoint (which is inert until one is set)
   // — this is what makes "which channel converts" answerable via Metrica's built-in source reports.
   if (METRICA_GOALS.has(event)) metricaGoal(event);

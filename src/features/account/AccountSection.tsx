@@ -319,7 +319,7 @@ function AccountSectionBody() {
             <Link to="/privacy" className="text-teal hover:underline">
               {ru ? 'политикой конфиденциальности' : 'privacy policy'}
             </Link>
-            {ru ? '. Без email — только ключ восстановления.' : '. No email — just a recovery key.'}
+            {ru ? '. Без email — только ключ восстановления. Статистика активности включена по умолчанию. Её можно отключить в настройках приватности.' : '. No email — just a recovery key. Activity statistics are on by default. You can disable them in privacy settings.'}
           </p>
         </div>
       )}

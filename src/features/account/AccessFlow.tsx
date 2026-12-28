@@ -714,7 +714,7 @@ export function AccessFlow({
               <Link to="/privacy">
                 {t('политику конфиденциальности', 'privacy policy')}
               </Link>
-              .
+              {t('. Статистика активности аккаунта включена по умолчанию. Её можно отключить в настройках приватности.', '. Account activity statistics are on by default. You can disable them in privacy settings.')}
             </p>
           )}
           <div className="access-divider" />

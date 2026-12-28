@@ -274,6 +274,7 @@ export interface EntitlementStore {
   atomic<T>(work: () => Promise<T>): Promise<T>;
   claimTrial(accountId: string, hash: string, now: number): Promise<TrialClaimResult>;
   get(accountId: string): Promise<EntitlementRow | null>;
+  getMany(accountIds: string[]): Promise<Map<string, EntitlementRow>>;
   put(row: EntitlementRow): Promise<void>;
   /**
    * Read, decide and write as ONE atomic step. `decide` is the pure policy (`consumeAi` / `refundAi`);
@@ -346,6 +347,16 @@ export class InMemoryEntitlementStore implements EntitlementStore {
   }
   get(accountId: string): Promise<EntitlementRow | null> {
     return this.atomic(async () => structuredClone(this.rows.get(accountId) ?? null));
+  }
+  getMany(accountIds: string[]): Promise<Map<string, EntitlementRow>> {
+    return this.atomic(async () => {
+      const result = new Map<string, EntitlementRow>();
+      for (const id of accountIds) {
+        const row = this.rows.get(id);
+        if (row) result.set(id, structuredClone(row));
+      }
+      return result;
+    });
   }
   put(row: EntitlementRow): Promise<void> {
     return this.atomic(async () => { this.rows.set(row.accountId, structuredClone(row)); });
