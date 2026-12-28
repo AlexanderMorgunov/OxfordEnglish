@@ -78,6 +78,18 @@ export async function voiceWindow(store: CallDataStore, budget: VoiceBudget, now
   });
 }
 
+/** Read-only owner projection of the same usage key that the reservation path uses. */
+export async function readVoiceUsage(store: CallDataStore, budget: VoiceBudget, owner: string, now: number) {
+  const date = new Date(now);
+  if (budget.provider) {
+    const window = await store.get<VoiceWindow>('', SNAPSHOT);
+    if (!window || window.resetAt <= now) return null;
+    return { used: await store.get<number>(owner, window.key) ?? 0, limit: budget.accountChars, resetsAt: window.resetAt, providerCycle: true };
+  }
+  const key = `voice:${date.getUTCFullYear()}-${date.getUTCMonth() + 1}`;
+  return { used: await store.get<number>(owner, key) ?? 0, limit: budget.accountChars, resetsAt: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1), providerCycle: false };
+}
+
 export async function useVoiceBudget(store: CallDataStore, limits: VoiceBudget, owner: string, chars: number,
   reserve: boolean, now = Date.now(), window?: VoiceWindow): Promise<boolean> {
   if (!Number.isSafeInteger(chars) || chars <= 0) return false;

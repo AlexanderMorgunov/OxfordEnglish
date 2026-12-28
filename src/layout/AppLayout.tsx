@@ -3,6 +3,7 @@ import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router-do
 import { useUiLang } from '@/features/i18n/uiLang';
 import { InstallPrompt } from '@/features/pwa/InstallPrompt';
 import { metricaHit } from '@/features/analytics/metrica';
+import { AccountActivityNotice } from '@/features/analytics/AccountActivityNotice';
 import { MigrationNotice } from '@/features/migration/MigrationNotice';
 import { ErrorBoundary } from '@/shared/ui';
 import { SELLER } from '@/shared/seller';
@@ -69,6 +70,7 @@ function AppLayoutContent() {
         tabIndex={-1}
         className="app-main app-container py-8 pb-20 [overflow-wrap:break-word]"
       >
+        {!isCapturePath(location.pathname) && <AccountActivityNotice />}
         <SalePromotion />
         <ErrorBoundary resetKey={location.pathname}>
           <Suspense fallback={<p className="font-mono text-sm text-muted">{ru ? 'загрузка…' : 'loading…'}</p>}>

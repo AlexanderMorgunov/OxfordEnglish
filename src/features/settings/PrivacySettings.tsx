@@ -10,6 +10,9 @@ import {
 import { initMetrica, metricaConfigured } from '@/features/analytics/metrica';
 import { checkForAppUpdate } from '@/features/pwa/update';
 import { isNativePlatform } from '@/shared/lib/platform';
+import { useAccount } from '@/features/account/store';
+import { accountActivityEnabled, setAccountActivityEnabled } from '@/features/analytics/accountActivity';
+import { accountsEnabled } from '@/features/account/config';
 
 export function PrivacySettings() {
   const ru = useUiLang((s) => s.lang) === 'ru';
@@ -21,10 +24,17 @@ export function PrivacySettings() {
     }
   });
   const [analyticsError, setAnalyticsError] = useState(false);
+  const accountId = useAccount(s => s.accountId);
+  const [, setActivityVersion] = useState(0);
+  const [activityError, setActivityError] = useState(false);
+  const accountActivity = accountActivityEnabled(accountId);
   const [checking, setChecking] = useState(false);
   const [update, setUpdate] = useState<'current' | 'unavailable' | null>(null);
   const native = isNativePlatform();
-  const configured = analyticsConfigured() || metricaConfigured();
+  const anonymousConfigured = analyticsConfigured() || metricaConfigured();
+  const accountConfigured = accountsEnabled() && Boolean(accountId);
+  const configured = anonymousConfigured || accountConfigured;
+  const dnt = navigator.doNotTrack === '1' || navigator.doNotTrack === 'yes';
   const toggle = () => {
     try {
       setAnalyticsEnabled(!analytics);
@@ -60,11 +70,13 @@ export function PrivacySettings() {
               {ru ? 'Помогать улучшать DayEnglish' : 'Help improve DayEnglish'}
             </h3>
             <p id="settings-analytics-help">
-              {configured
+              {anonymousConfigured
                 ? ru
-                  ? 'Яндекс Метрика собирает статистику использования, cookies и IP-адрес. Содержимое ваших занятий не передаётся. При отключении страница обновится.'
-                  : 'Yandex Metrica collects usage statistics, cookies and IP addresses. Your study content is not sent. Turning this off reloads the page.'
-                : ru
+                  ? 'Яндекс Метрика собирает статистику использования, cookies и IP-адрес. Выключатель также останавливает статистику активности аккаунта. Содержимое занятий не передаётся. При отключении страница обновится.'
+                  : 'Yandex Metrica collects usage statistics, cookies and IP addresses. This switch also stops account activity statistics. Study content is not sent. Turning this off reloads the page.'
+                : accountConfigured
+                  ? ru ? 'Учитывается активность аккаунта. Здесь можно отключить весь сбор статистики.' : 'Account activity is measured. You can disable all usage statistics here.'
+                  : ru
                   ? 'Статистика использования в этой сборке не подключена.'
                   : 'Usage analytics is not connected in this build.'}
             </p>
@@ -88,6 +100,32 @@ export function PrivacySettings() {
           </p>
         )}
       </div>
+      {accountConfigured && accountId && (
+        <div className="settings-group">
+          <div className="settings-row">
+            <div>
+              <h3 id="settings-account-activity-label">{ru ? 'Статистика активности аккаунта' : 'Account activity statistics'}</h3>
+              <p id="settings-account-activity-help">
+              {ru
+                  ? 'По умолчанию на этом устройстве учитываются активное время и виды учебных действий, связанные с аккаунтом. Тексты, слова и книги не передаются. История доступна владельцу сервиса за последние 90 дней. Сбор можно отключить здесь.'
+                  : 'By default, this device records active usage time and types of learning actions linked to your account. Text, words and books are not sent. The service owner can view the last 90 days. You can turn this off here.'}
+                {dnt && (ru ? ' Сбор отключён настройкой Do Not Track в браузере.' : ' Collection is disabled by your browser’s Do Not Track setting.')}
+              </p>
+            </div>
+            <input className="settings-switch" type="checkbox" role="switch"
+              aria-labelledby="settings-account-activity-label" aria-describedby="settings-account-activity-help"
+              checked={accountActivity && analytics && !dnt} disabled={!analytics || dnt}
+              onChange={() => {
+                try {
+                  setAccountActivityEnabled(accountId, !accountActivity);
+                  setActivityVersion(value => value + 1);
+                  setActivityError(false);
+                } catch { setActivityError(true); }
+              }} />
+          </div>
+          {activityError && <p role="alert" className="settings-error settings-pad">{ru ? 'Не удалось сохранить выбор.' : 'Could not save your choice.'}</p>}
+        </div>
+      )}
       <div className="settings-group">
         <div className="settings-row">
           <div>

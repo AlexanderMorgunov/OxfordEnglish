@@ -10,6 +10,7 @@ export interface CheckpointStore {
 export interface AccessStore {
   available(): Promise<boolean>;
   get<T>(key: string): Promise<T | undefined>;
+  getMany<T>(keys: string[]): Promise<Map<string, T>>;
   put<T>(key: string, value: T, options?: AccessRowOptions): Promise<void>;
   remove(key: string): Promise<void>;
   purge(accountId: string): Promise<void>;
@@ -30,6 +31,14 @@ export class InMemoryAccessStore implements AccessStore {
     const row = this.rows.get(key);
     if (!row || (row.expiresAt != null && row.expiresAt <= Date.now())) return;
     return structuredClone(row.value) as T;
+  }
+  async getMany<T>(keys: string[]): Promise<Map<string, T>> {
+    const result = new Map<string, T>();
+    for (const key of keys) {
+      const value = await this.get<T>(key);
+      if (value !== undefined) result.set(key, value);
+    }
+    return result;
   }
   async put<T>(
     key: string,

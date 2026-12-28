@@ -254,10 +254,24 @@ Use `/admin` on the API host with the existing owner token. The new sale section
 loads server settings; edit ID, title, dates in Moscow time, and three ruble prices,
 then save. For the next campaign use a new ID. The end field is exclusive: for a
 sale through November 10, enter November 11 at 00:00. Dates and prices can be
-changed without a new frontend/APK release. Only one campaign is scheduled at a time.
-`GET/POST /v1/admin/billing` use the same admin authentication and rate limits as
-other admin routes. Saves include `revision`; concurrent edits return 409 and
-require a reload. A network failure after save requires a read before retrying.
+changed without a new frontend/APK release. One campaign and one future ordinary-price
+version can be scheduled at a time. The existing billing JSON stores ordinary prices,
+the future version and recent price history.
+`GET/POST /v1/admin/billing` use owner-token authentication. Price saves include
+`revision` and the `effectivePriceAt` returned by the read as
+`expectedEffectivePriceAt` (null when no scheduled price has become effective).
+Concurrent edits and price transitions return 409 and require a reload.
+A network failure after save requires a read before retrying.
+
+The admin account list reads up to 200 accounts per cursor page and uses a fixed
+`asOf` for rolling activity aggregates. Search, filters, analytics and CSV indicate
+partial coverage until all pages are loaded. The list has a separate bounded request
+budget, and a failed page can be resumed. Tester lookup accepts exact ID or login.
+The common tester roster takes effect only after the owner explicitly saves it;
+unconfigured rosters preserve legacy per-feature access. The profile shows the
+current unified AI budget, support bonus and stored voice-cycle usage when available.
+Account-linked telemetry uses existing account_access TTL records, a 90-day history
+window, and the user privacy switches. History sessions use cursor pagination.
 
 `GET /v1/billing/plans` sends `Cache-Control: no-store`, server time, the next
 scheduled boundary, and optional campaign/regular-price metadata. Old clients can

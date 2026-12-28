@@ -82,6 +82,10 @@ function Ru() {
         </ul>
       </Section>
 
+      <Section title="Статистика активности аккаунта">
+        <p>Для авторизованных пользователей по умолчанию сервер учитывает периоды активного использования и категории учебных действий, связанные с аккаунтом, для улучшения сервиса. Содержимое занятий, книги, слова и вводимый текст не передаются. Статистика доступна владельцу сервиса за последние 90 дней, записи удаляются после 90 дней без новых событий. Сбор можно отключить в настройках приватности на устройстве; учитывается и настройка Do Not Track браузера. При удалении аккаунта статистика удаляется.</p>
+      </Section>
+
       <Section title="Обратная связь">
         <p>
           При отправке обращения передаются выбранная тема, текст, добровольно
@@ -190,6 +194,10 @@ function En() {
           <li>MyMemory — free reader translation (only the selected text is sent, unlinked to any account);</li>
           <li>Your BYOK AI provider — requests go directly from your browser to the provider, never through our server; the key stays on your device.</li>
         </ul>
+      </Section>
+
+      <Section title="Account activity statistics">
+        <p>For signed-in users, the server records periods of active use and categories of learning actions linked to the account by default to improve the service. Lesson content, books, words and typed text are not transmitted. The service owner can view the last 90 days; records expire after 90 days without new events. Collection can be disabled in the device privacy settings, and the browser’s Do Not Track setting is respected. Deleting the account removes its statistics.</p>
       </Section>
 
       <Section title="Feedback">

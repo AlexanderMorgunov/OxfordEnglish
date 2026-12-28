@@ -3,6 +3,8 @@ import { Eyebrow } from '@/shared/ui';
 import { useUiLang } from '@/features/i18n/uiLang';
 import { BLOB_MAX_BYTES, BLOB_ACCOUNT_MAX_BYTES } from '@/features/account/contract';
 import { SELLER } from '@/shared/seller';
+import { useBillingCatalog } from '@/features/account/useBillingCatalog';
+import { formatPrice } from '@/features/account/billing';
 
 /**
  * Public offer + service terms (`/terms`).
@@ -168,6 +170,12 @@ function Requisites({ ru }: { ru: boolean }) {
 }
 
 function Service({ ru }: { ru: boolean }) {
+  const { catalog } = useBillingCatalog();
+  const prices = catalog.state === 'ready' && catalog.value.available
+    ? catalog.value.plans.map(plan => ru
+      ? `${formatPrice(plan.priceKopecks)} за ${plan.days} дней`
+      : `${formatPrice(plan.priceKopecks)} for ${plan.days} days`).join(', ')
+    : '';
   return (
     <Section title={ru ? 'Услуга и стоимость' : 'The service and its price'}>
       <p>
@@ -187,8 +195,8 @@ function Service({ ru }: { ru: boolean }) {
       </p>
       <p>
         {ru
-          ? `Стандартная стоимость: 199 ₽ за 30 дней, 499 ₽ за 90 дней или 1499 ₽ за 365 дней. Во время акции применяются цены, указанные на странице Pro; итоговая сумма и срок показываются перед оплатой. Бюджет ИИ — ${PRO_AI_UNITS.toLocaleString('ru-RU')} единиц за каждые 30 дней активного Pro; расход зависит от вида и объёма задания, включая новые ответы в звонках и синтез речи. Доступность озвучивания зависит от мощности сервиса; при её временной недоступности возможен текстовый режим. Остаток отображается в настройках аккаунта.`
-          : `Standard prices: 199 ₽ for 30 days, 499 ₽ for 90 days or 1499 ₽ for 365 days. During a sale, prices on the Pro page apply; the total and period are shown before payment. The AI budget is ${PRO_AI_UNITS.toLocaleString('en-GB')} units per 30 days of active Pro. Usage depends on the task and its size, including new call replies and speech synthesis. Voice availability depends on service capacity; text mode may be available when voice is temporarily unavailable. The balance is shown in account settings.`}
+          ? `${prices ? 'Актуальная стоимость: ' + prices + '. ' : ''}Действующие цены указаны на странице Pro; итоговая сумма и срок показываются перед оплатой. Бюджет ИИ — ${PRO_AI_UNITS.toLocaleString('ru-RU')} единиц за каждые 30 дней активного Pro; расход зависит от вида и объёма задания, включая новые ответы в звонках и синтез речи. Доступность озвучивания зависит от мощности сервиса; при её временной недоступности возможен текстовый режим. Остаток отображается в настройках аккаунта.`
+          : `${prices ? 'Current prices: ' + prices + '. ' : ''}Current prices are shown on the Pro page; the total and period are shown before payment. The AI budget is ${PRO_AI_UNITS.toLocaleString('en-GB')} units per 30 days of active Pro. Usage depends on the task and its size, including new call replies and speech synthesis. Voice availability depends on service capacity; text mode may be available when voice is temporarily unavailable. The balance is shown in account settings.`}
       </p>
       <p>
         {ru
@@ -332,8 +340,8 @@ export function TermsPage() {
       </h1>
       <p className="mt-3 text-sm leading-relaxed text-pretty text-muted">
         {ru
-          ? `Коротко: приложение бесплатное. Платная подписка DayEnglish Pro стоит 199 ₽ за 30 дней, 499 ₽ за 90 дней или 1499 ₽ за 365 дней, открывает ИИ-функции, не продлевается сама и возвращается за неиспользованный период.`
-          : `In short: the app is free. The optional DayEnglish Pro subscription costs 199 ₽ for 30 days, 499 ₽ for 90 days or 1499 ₽ for 365 days, unlocks the AI features, never renews by itself, and is refundable for the unused period.`}
+          ? `Коротко: приложение бесплатное. Платная подписка DayEnglish Pro на 30, 90 или 365 дней открывает ИИ-функции, не продлевается сама и возвращается за неиспользованный период.`
+          : `In short: the app is free. The optional DayEnglish Pro subscription for 30, 90 or 365 days unlocks the AI features, never renews by itself, and is refundable for the unused period.`}
       </p>
 
       <Service ru={ru} />
