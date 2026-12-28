@@ -44,3 +44,6 @@
 .ac-correction-improved small{color:var(--color-teal);font-weight:600}.ac-correction-improved strong{font-size:1.06rem}
 .ac-correction-example small span{font-size:1.05em;margin-inline-end:.2rem}.ac-correction-reason{display:grid;gap:.2rem;font-size:.9rem;line-height:1.55}
 @media(max-width:400px){.ac-actions{grid-template-columns:1fr}.ac-phone,.ac-brief{padding:.75rem}.ac-review-errors{padding:.4rem}.ac-correction{padding:.4rem}.ac-correction-example{padding:.45rem}}
+
+.ac-hint{display:grid;gap:.4rem;padding:.75rem;border:1px solid var(--color-line);border-radius:.7rem;background:color-mix(in srgb,var(--color-surface) 92%,var(--color-teal) 8%)}
+.ac-hint-example{font-size:1rem;line-height:1.5;color:var(--color-teal);font-weight:600;overflow-wrap:anywhere}

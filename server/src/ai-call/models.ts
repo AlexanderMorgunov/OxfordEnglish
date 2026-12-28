@@ -61,7 +61,7 @@ export function callModels(complete: Completer, accountId?: string) {
       return { translation };
     },
     async review(history: CallTurn[], state: ConversationState, signal: AbortSignal) {
-      const snapshot = conversationSnapshot(state);
+      const snapshot = conversationSnapshot(state, history);
       const peer = isGuided(state) ? scenarioFor(state).peer : 'Ben';
       const raw = await run(REVIEW, { peer, level: isGuided(state) ? scenarioFor(state).level ?? 'A2' : 'A2', goals: snapshot.goalsText.map((title, i) => ({ title, achieved: snapshot.goals[i] })), agreement: snapshot.agreement, outcome: snapshot.outcome, dialogue: history.map((turn, i) => ({ turn: i + 1, source: turn.source, learner: turn.learner, peerReply: turn.reply })) }, 1800, 0.15, signal, true);
       return { review: validateReview(JSON.parse(raw), history) };

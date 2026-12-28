@@ -11,7 +11,7 @@ export const adaptiveCallsEnabled = localCallPilot || import.meta.env.VITE_AI_CA
 const root = localCallPilot ? '/__ai_call_pilot/api' : `${API_BASE}/v1/ai-call`;
 const turn = z.object({ turnId: z.string(), learner: z.string(), source: z.enum(['voice', 'text']), reply: z.string(), audioUrl: z.string().nullable(), voiceStatus: z.enum(['text', 'budget', 'unavailable']).optional() });
 const snapshot = z.object({ sessionId: z.string(), goals: z.array(z.boolean()), goalsText: z.array(z.string()), goalHints: z.array(z.string()),
-  mainGoalCount: z.number(), extraGoals: z.array(z.string()), turns: z.number(), ended: z.boolean(),
+  nextHint: z.object({ goal: z.string(), example: z.string() }).optional(), mainGoalCount: z.number(), extraGoals: z.array(z.string()), turns: z.number(), ended: z.boolean(),
   textOnly: z.boolean().optional(), scenarioId: z.string().optional(), outcome: z.string().nullable().optional(),
   agreement: z.object({ time: z.string(), caller: z.enum(['learner', 'ben']).nullable() }).nullable(), transcript: z.array(turn) });
 const analysis = z.object({ review: z.object({ summaryRu: z.string(), strengths: z.array(z.object({ turnId: z.string(), quote: z.string(), explanationRu: z.string() })),

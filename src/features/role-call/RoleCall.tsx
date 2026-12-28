@@ -57,14 +57,6 @@ export function RoleCall({ section, call }: Props) {
   const title = call.required ? ru ? 'Телефонный звонок' : 'Phone call' : ru ? 'Звонок по ролям' : 'Role-play call';
   const anchor = roleCallAnchor(section.id);
   const entry = useRef<HTMLDivElement>(null);
-  const returnToSummary = () => {
-    close();
-    requestAnimationFrame(() => {
-      const summary = document.getElementById('day-summary');
-      summary?.focus({ preventScroll: true });
-      summary?.scrollIntoView({ block: 'start' });
-    });
-  };
   useEffect(() => {
     if (location.hash === '#role-call' || location.hash === `#${anchor}`) entry.current?.scrollIntoView({ block: 'center' });
   }, [anchor]);
@@ -83,12 +75,12 @@ export function RoleCall({ section, call }: Props) {
     </div>
     <Button onClick={() => setOpen(true)}><PhoneIcon/>{passed ? ru ? 'Повторить звонок' : 'Repeat call' : ru ? 'Начать звонок' : 'Start call'}</Button>
     {open && <Dialog size="wide" title={title} onClose={close}>
-      <CallScreen section={section} call={call} close={close} returnToSummary={returnToSummary} passed={passed}/>
+      <CallScreen section={section} call={call} close={close} passed={passed}/>
     </Dialog>}
   </div>;
 }
 
-function CallScreen({ section, call, close, returnToSummary, passed }: Props & { close: () => void; returnToSummary: () => void; passed: boolean }) {
+function CallScreen({ section, call, close, passed }: Props & { close: () => void; passed: boolean }) {
   const lang = useUiLang(s => s.lang);
   const ru = lang === 'ru';
   const flexibleHintId = useId();
@@ -288,9 +280,9 @@ function CallScreen({ section, call, close, returnToSummary, passed }: Props & {
         <p className="rc-note">{ru ? 'Сверяли слова. Нажмите на фразу, чтобы послушать образец.' : 'Checked words only. Tap a phrase to hear the example.'}</p>
         {call.required ? <>
           {completed && !passed ? saveStatus === 'error' && <button className="rc-primary" onClick={save}>{ru ? 'Сохранить результат' : 'Save result'}</button>
-            : completed ? <button className="rc-primary" onClick={returnToSummary}>{ru ? 'К итогам дня' : 'Back to day summary'}</button>
+            : completed ? <button className="rc-primary" onClick={close}>{ru ? 'Продолжить урок' : 'Continue lesson'}</button>
             : <button className="rc-primary" onClick={restart}>{ru ? 'Повторить звонок' : 'Retry call'}</button>}
-          {!completed && <button onClick={returnToSummary}>{ru ? 'Вернуться к итогам' : 'Back to day summary'}</button>}
+          {!completed && <button onClick={close}>{ru ? 'Вернуться к уроку' : 'Back to lesson'}</button>}
           <button disabled={!passed && saveStatus === 'saving'} onClick={swap}>{showOther}</button>
           {completed && <button disabled={!passed && saveStatus === 'saving'} onClick={restart}>{restartText}</button>}
         </> : <>

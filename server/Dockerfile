@@ -22,6 +22,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY third-party ./third-party
+RUN if [ -f third-party/telephoning/catalog.json ]; then node --input-type=module -e "import { privateCourseCatalogReady } from './dist/ai-call/guidedCourseRemaining.js'; if (!privateCourseCatalogReady) throw new Error('Incomplete private Telephoning hint catalog')"; fi
 # Serverless Containers inject PORT; the app reads it (default 8080).
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

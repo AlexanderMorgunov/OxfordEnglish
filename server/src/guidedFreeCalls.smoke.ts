@@ -21,8 +21,11 @@ for (const scenario of GUIDED_SCENARIOS) {
   assert.ok(!Object.values(request).includes(scenario.briefEn), scenario.id + ': learner brief leaked');
   assert.ok(!Object.values(request).includes(scenario.outcome), scenario.id + ': expected outcome leaked');
 }
+const ben = initialConversation('ben-interview', []);
+assert.equal(conversationSnapshot(ben).nextHint?.example, 'Hi, Ben! How did your interview go?');
 const leo = initialConversation('leo-train', []);
 assert.ok(isGuided(leo));
+assert.equal(conversationSnapshot(leo).nextHint?.example, "Hi, Leo! I'm at work until six. When can we talk?");
 const greeting = planGuidedTurn(leo, noHit, 'hello hello Leo my name is Paulina');
 assert.deepEqual(conversationSnapshot(greeting.state).goals, [false, false, false]);
 assert.equal(greeting.ended, false);
@@ -38,6 +41,7 @@ const cb = (timeIntent: NonNullable<GuidedIntentData['callback']>['timeIntent'],
   ({ timeIntent, time, callerIntent, timeQuote, callerQuote });
 const open = leoTurn(leo, 'Hello Leo, my name is Paulina.', cb('none', null));
 assert.equal(open.state.callback?.offeredTime, 1020);
+assert.match(conversationSnapshot(open.state).nextHint!.example, /work at five/i);
 assert.equal(open.state.callback?.agreedTime, null);
 assert.doesNotMatch(open.fallback, /busy until six|you work|seven/i);
 assert.equal(chooseGuidedReply("Great, I'll call you at five.", open), open.fallback, 'a proposal must not sound confirmed');
@@ -57,6 +61,7 @@ assert.equal(busy.state.callback?.offeredTime, 1140);
 assert.equal(busy.state.callback?.agreedTime, null);
 assert.deepEqual(conversationSnapshot(busy.state).goals, [true, false, false]);
 assert.match(busy.fallback, /seven/i);
+assert.equal(conversationSnapshot(busy.state).nextHint?.example, "Seven works for me.");
 const seven = leoTurn(busy.state, "Seven is fine and I'll call you.", cb('accept', null, 'learner', 'Seven is fine', "I'll call you"), busy.fallback);
 assert.deepEqual(conversationSnapshot(seven.state).goals, [true, true, true]);
 assert.equal(seven.ended, true);

@@ -10,6 +10,8 @@ settings control `telephoning_course` independently of the games catalogue.
 Prepare the private release with `npx tsx scripts/prepare-telephoning-release.ts`
 from the repository root. Keep the authored pack, extended scenario catalogue
 in `server/third-party/telephoning/`, and release artifacts outside public Git.
+The preparation script and API image build check that a supplied private catalog
+contains repeatable English hints for every scenario goal.
 Upload the prepared bundle and media beneath `english-for-telephoning/` in a
 dedicated private Object Storage bucket. Set `TELEPHONING_S3_BUCKET` and
 `TELEPHONING_ENABLED=true` on the API only after the bucket and full private
