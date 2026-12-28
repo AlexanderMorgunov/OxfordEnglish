@@ -27,11 +27,15 @@ export type RotateResult =
   | { status: 'pending' }
   | { status: 'reused' };
 
+export type AdminAccount = { accountId: string; createdAt: number | null; lastAuthAt: number | null };
+
 export interface AuthStore {
   getAccount(accountId: string): Promise<{ verifierHash: string } | null>;
   /** How many accounts exist right now. Delete-account removes the row, so this is not "ever
    *  registered" — it is the number of people who could sign in today. A count, never the ids. */
   countAccounts(): Promise<number>;
+  listAdminAccounts(after: string, limit: number): Promise<AdminAccount[]>;
+  getAdminAccount(accountId: string): Promise<AdminAccount | null>;
   /** Returns false when the id was already taken. INSERT, not UPSERT: register checks existence in a
    *  separate read, so an UPSERT let two concurrent registrations for the same id silently overwrite one
    *  another's verifier — the loser would hold a key that no longer opens the account. */
@@ -84,7 +88,7 @@ export class InMemoryAuthStore implements AuthStore {
     return this.accounts.size;
   }
 
-  private accounts = new Map<string, { verifierHash: string }>();
+  private accounts = new Map<string, { verifierHash: string; createdAt: number }>();
   private refresh = new Map<string, RefreshRec>(); // key = hashToken(raw)
   private revokedFamilies = new Set<string>();
   private devices = new Map<string, Map<string, Device>>();
@@ -95,9 +99,21 @@ export class InMemoryAuthStore implements AuthStore {
   async getAccount(accountId: string) {
     return this.accounts.get(accountId) ?? null;
   }
+  async listAdminAccounts(after: string, limit: number) {
+    return [...this.accounts].filter(([id]) => id > after).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .slice(0, limit).map(([accountId, row]) => this.adminAccount(accountId, row.createdAt));
+  }
+  async getAdminAccount(accountId: string) {
+    const row = this.accounts.get(accountId);
+    return row ? this.adminAccount(accountId, row.createdAt) : null;
+  }
+  private adminAccount(accountId: string, createdAt: number): AdminAccount {
+    const devices = [...(this.devices.get(accountId)?.values() ?? [])];
+    return { accountId, createdAt, lastAuthAt: devices.length ? Math.max(...devices.map(device => device.lastSeenAt)) : null };
+  }
   async createAccount(accountId: string, verifierHash: string) {
     if (this.accounts.has(accountId)) return false;
-    this.accounts.set(accountId, { verifierHash });
+    this.accounts.set(accountId, { verifierHash, createdAt: Date.now() });
     return true;
   }
   async touchDevice(accountId: string, deviceId: string, deviceName?: string) {

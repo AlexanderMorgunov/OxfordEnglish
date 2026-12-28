@@ -43,6 +43,24 @@ export class YdbAccessStore implements AccessStore {
     }
     return JSON.parse(String(row.payload)) as V;
   }
+  async getMany<V>(keys: string[]): Promise<Map<string, V>> {
+    if (!keys.length) return new Map();
+    const [rows] = await query(
+      'DECLARE $keys AS List<Utf8>; SELECT record_key, payload, expires_at FROM account_access WHERE record_key IN $keys;',
+      { $keys: T.fromNative(Types.list(Types.UTF8), keys) }
+    );
+    const result = new Map<string, V>();
+    for (const row of rows) {
+      if (row.expires_at != null) {
+        const raw = row.expires_at;
+        const expiry = raw instanceof Date ? raw.getTime() : typeof raw === 'number' ? raw / 1000 : Date.parse(String(raw));
+        if (!Number.isFinite(expiry)) throw new Error('Invalid account-access expiry');
+        if (expiry <= Date.now()) continue;
+      }
+      result.set(String(row.record_key), JSON.parse(String(row.payload)) as V);
+    }
+    return result;
+  }
   async put<V>(
     key: string,
     value: V,

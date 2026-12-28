@@ -48,6 +48,7 @@ import { YdbFeatureSettingsStore } from './stores/ydbFeatureSettings.js';
 import { featureDecision, featureRoutes, privateResponse } from './routes/features.js';
 import { telephoningRoutes } from './routes/telephoning.js';
 import { privateCourseCatalogReady } from './ai-call/guidedCourseRemaining.js';
+import { activityRoutes } from './routes/activity.js';
 
 /** Build the API app. Storage is injectable (tests pass explicit stores); otherwise it picks the YDB +
  *  Object Storage impls when a real backend is configured (YDB_DATABASE set), else the in-memory skeleton
@@ -172,6 +173,7 @@ export function createApp(
   app.route('/', syncRoutes(syncStore, entStore));
   app.route('/', blobRoutes(blobStore, entStore));
   app.route('/', accountRoutes(authStore, syncStore, blobStore, entStore, totpStore, nameStore, accessStore, gamesStore, featureStore, callStore));
+  app.route('/', activityRoutes(authStore, accessStore));
   app.route('/', featureRoutes(rollout));
   app.route('/', telephoningRoutes(rollout));
   if (gamesEnabled) app.route('/', gameRoutes(gamesStore, entStore, gameRegistry, rollout));
@@ -197,8 +199,12 @@ export function createApp(
   if (adminToken && adminToken.length < ADMIN_TOKEN_MIN) {
     console.warn(`[admin] ADMIN_TOKEN shorter than ${ADMIN_TOKEN_MIN} characters — admin routes not mounted`);
   } else if (adminToken) {
-    app.route('/', adminRoutes(new Hono(), adminToken, authStore, entStore, catalogStore, rollout, accessStore));
-    app.get('/admin', (c) => c.html(adminPage()));
+    app.route('/', adminRoutes(new Hono(), adminToken, authStore, entStore, catalogStore, rollout, accessStore, callStore, voiceBudget));
+    app.get('/admin', (c) => {
+      c.header('Cache-Control', 'private, no-store');
+      c.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      return c.html(adminPage());
+    });
     console.log('[admin] admin routes mounted (ADMIN_TOKEN is set)');
   }
 

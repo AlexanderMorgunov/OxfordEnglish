@@ -67,8 +67,10 @@ async function appWith(token: string | undefined, seed?: (a: InMemoryAuthStore, 
   const html = await res.text();
   check('the admin page is served when the token is set', res.status === 200);
   check('it is html', (res.headers.get('content-type') ?? '').includes('text/html'));
-  check('it carries the token field, the counts and the grant form', /id="tok"/.test(html) && /id="stats"/.test(html) && /id="grant"/.test(html));
-  check('it talks to the admin endpoints', html.includes('/v1/admin/stats') && html.includes('/v1/admin/grant'));
+  check('it carries the token field, account table and grant action', /id="tok"/.test(html) && /id="rows"/.test(html) && /id="grant"/.test(html));
+  check('it talks to the owner-only account and grant endpoints', html.includes('/v1/admin/') && html.includes("api('accounts?limit=") && html.includes("api('grant'"));
+  check('admin HTML cannot be cached or framed', res.headers.get('cache-control')?.includes('no-store') === true && res.headers.get('content-security-policy')?.includes("frame-ancestors 'none'") === true);
+  check('support bonus is accessible in the new console', html.includes("api('ai-bonus'") && html.includes('bonus-btn'));
   // sessionStorage, not localStorage: an owner token outliving a closed tab on a shared machine is the
   // thing this whole surface is meant to make harder.
   check('it keeps the token in sessionStorage only', html.includes('sessionStorage.') && !html.includes('localStorage.'));

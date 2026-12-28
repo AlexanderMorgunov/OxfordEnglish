@@ -5,6 +5,8 @@ import {
   CampaignSchema,
   initialCatalogSettings,
   InMemoryBillingCatalogStore,
+  nextCatalogSettings,
+  CatalogValidationError,
 } from './billingCatalog.js';
 import { InMemoryEntitlementStore } from './entitlements.js';
 import { resultSignature } from './billing.js';
@@ -28,10 +30,23 @@ assert.equal(
 assert.equal(
   CampaignSchema.safeParse({
     ...campaign,
-    prices: { ...campaign.prices, pro_month: 19900 },
+    prices: { ...campaign.prices, pro_month: 0 },
   }).success,
   false
 );
+const changeAt = campaign.startsAt + 1000;
+const scheduled = nextCatalogSettings(initial, campaign, {
+  scheduledPrices: { startsAt: changeAt, prices: { pro_month: 29900, pro_quarter: 49900, pro_year: 149900 } },
+}, campaign.startsAt - 1);
+assert.equal(catalogAt(scheduled, changeAt - 1, true).validUntil, changeAt);
+assert.equal(catalogAt(scheduled, changeAt, true).plans[0].regularPriceKopecks, 29900);
+assert.equal(catalogAt(scheduled, changeAt, true).plans[0].priceKopecks, 15000);
+assert.equal(catalogAt(scheduled, campaign.endsAt, true).plans[0].priceKopecks, 29900);
+assert.equal(scheduled.priceHistory?.[0]?.kind, 'scheduled');
+const removed = nextCatalogSettings(scheduled, campaign, { scheduledPrices: null }, campaign.startsAt);
+assert.equal(removed.priceHistory?.[0]?.kind, 'cancelled');
+assert.equal(catalogAt(removed, campaign.endsAt, true).plans[0].priceKopecks, 19900);
+assert.throws(() => nextCatalogSettings(initial, campaign, { regularPrices: { pro_month: 15000, pro_quarter: 49900, pro_year: 149900 } }, campaign.startsAt), CatalogValidationError);
 const now = Date.now();
 const store = new InMemoryBillingCatalogStore({
   revision: 0,
@@ -222,6 +237,15 @@ assert.equal(
   ).status,
   400
 );
+const revised = await send('/v1/admin/billing', {
+  revision: 2, campaign: future, expectedEffectivePriceAt: null,
+  regularPrices: { pro_month: 29900, pro_quarter: 49900, pro_year: 149900 },
+}, admin);
+assert.equal(revised.status, 200);
+assert.equal((await send('/v1/billing/checkout', { plan: 'pro_month', expectedAmountKopecks: 19900 }, auth)).status, 409);
+const newOrder = await send('/v1/billing/checkout', { plan: 'pro_month', expectedAmountKopecks: 29900 }, auth);
+assert.equal(newOrder.status, 200);
+assert.equal((await newOrder.json() as { amountKopecks: number }).amountKopecks, 29900);
 console.log(
   'PASS: boundaries, permanent plans, price consent, receipt, admin auth/CAS, delayed callback, redemption replay, renewal and scheduled campaign.'
 );

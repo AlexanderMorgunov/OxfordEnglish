@@ -13,6 +13,7 @@ import '@fontsource/jetbrains-mono/600.css';
 import './app.css';
 import { router } from '@/router';
 import { initAnalytics } from '@/features/analytics/analytics';
+import { initAccountActivity } from '@/features/analytics/accountActivity';
 import { initMetrica } from '@/features/analytics/metrica';
 import { captureAttribution } from '@/features/analytics/attribution';
 import { initPwaInstall } from '@/features/pwa/install';
@@ -43,6 +44,7 @@ if (isMirrorHost() && !stayOnMirror) {
   // Capture first-touch acquisition (utm/referrer) BEFORE init, so Metrica's userParams get it.
   captureAttribution();
   initAnalytics();
+  initAccountActivity();
   initMetrica();
   initPwaInstall();
   initAppUpdate();

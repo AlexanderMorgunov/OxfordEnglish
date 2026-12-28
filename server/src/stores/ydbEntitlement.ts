@@ -55,6 +55,26 @@ export class YdbEntitlementStore implements EntitlementStore {
     });
   }
 
+  async getMany(accountIds: string[]): Promise<Map<string, EntitlementRow>> {
+    if (!accountIds.length) return new Map();
+    const [rows] = await query(
+      'DECLARE $ids AS List<Utf8>; SELECT account_id, trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision FROM entitlements WHERE account_id IN $ids;',
+      { $ids: T.fromNative(Types.list(Types.UTF8), accountIds) }
+    );
+    return new Map(rows.map(row => {
+      const accountId = String(row.account_id);
+      return [accountId, {
+        accountId,
+        trialStartedAt: row.trial_started_at == null ? undefined : tsMs(row.trial_started_at),
+        paidUntil: row.paid_until == null ? undefined : tsMs(row.paid_until),
+        aiUsed: num(row.ai_used),
+        aiBonus: num(row.ai_bonus),
+        aiRevision: num(row.ai_revision),
+        windowStartedAt: tsMs(row.window_started_at),
+      }];
+    }));
+  }
+
   async get(accountId: string): Promise<EntitlementRow | null> {
     const [rows] = await query(
       'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision FROM entitlements WHERE account_id=$a;',

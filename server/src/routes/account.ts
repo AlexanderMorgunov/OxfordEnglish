@@ -11,6 +11,7 @@ import type { AccessStore } from '../accessStore.js';
 import type { GameStore } from '../games.js';
 import { FeatureKeySchema, type FeatureSettingsStore } from '../featureSettings.js';
 import type { CallDataStore } from '../ai-call/store.js';
+import { activityKey } from '../adminActivity.js';
 
 const err = (code: string, status: 401) => Response.json({ error: { code } }, { status });
 
@@ -37,9 +38,19 @@ export function accountRoutes(
     if (games) await games.purge(userId);
     await blobs.gcOrphans(userId, []); // no known books → removes every blob (S3 objects + book_blobs rows)
     await sync.purge(userId); // changelog + current_state + seq_counter + idempotency
-    if (access && featureStore) {
+    if (access) {
+      const available = await access.available();
       await access.atomic(async () => {
         await auth.deleteAccount(userId);
+        if (available) await access.remove(activityKey(userId));
+        if (!featureStore) return;
+        const roster = await featureStore.getTesterRoster();
+        if (roster.configured && roster.accountIds.includes(userId)) {
+          const replaced = await featureStore.replaceTesterRoster({
+            expectedRevision: roster.revision, accountIds: roster.accountIds.filter(id => id !== userId),
+          });
+          if (!replaced) throw new Error('Tester roster changed during account removal');
+        }
         for (const key of FeatureKeySchema.options) {
           const settings = await featureStore.get(key);
           if (!settings.testAccountIds.includes(userId)) continue;

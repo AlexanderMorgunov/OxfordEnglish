@@ -11,16 +11,23 @@
  */
 import { Hono } from 'hono';
 import type { AuthStore } from '../store.js';
-import { applyPayment, evaluate, grantAiBonus, PRO_AI_BONUS, type EntitlementStore } from '../entitlements.js';
+import { applyPayment, evaluate, grantAiBonus, PRO_AI_BONUS, PRO_AI_REQUESTS, type EntitlementStore } from '../entitlements.js';
 import { computeStats } from '../adminStats.js';
 import { constantTimeEqual } from '../secrets.js';
+import { keyedHash, indexKeyConfigured } from '../indexHash.js';
+import { normalizeLogin, validLogin } from '../accessPolicy.js';
+import type { Context } from 'hono';
 import { ErrorCode, IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC } from '../contract.js';
 import { ipBucketLimiter } from '../rateLimit.js';
-import { CatalogSettingsSchema, catalogAt, type BillingCatalogStore } from '../billingCatalog.js';
-import { FeatureEditSchema, FeatureKeySchema, TesterIdSchema } from '../featureSettings.js';
+import { CatalogEditSchema, CatalogValidationError, catalogAt, effectiveSettings, effectivePriceAt, type CatalogSettings, type BillingCatalogStore } from '../billingCatalog.js';
+import { FeatureEditSchema, FeatureKeySchema, TesterIdSchema, TesterRosterSchema } from '../featureSettings.js';
 import { featureReady, type GameRollout } from './features.js';
 import type { AccessStore } from '../accessStore.js';
-import { featureForm, featureFormScript, featureFormStyles } from '../adminFeaturesPage.js';
+import type { AccessAccount } from '../accessSecurity.js';
+import { activityHistory, activityKey, activitySummaries, activitySummary, type ActivityRecord } from '../adminActivity.js';
+import type { CallDataStore } from '../ai-call/store.js';
+import { readVoiceUsage, type VoiceBudget } from '../ai-call/voiceBudget.js';
+export { adminPage } from '../adminPage.js';
 
 /** Long enough that a shell-history token is not the only thing between the internet and a free plan. */
 export const ADMIN_TOKEN_MIN = 24;
@@ -29,22 +36,31 @@ export const ADMIN_TOKEN_MIN = 24;
  *  is no undo — `applyPayment` can only extend — which is the real reason to keep it small. */
 const MAX_GRANT_DAYS = 400;
 
-export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: EntitlementStore, catalog: BillingCatalogStore, rollout: GameRollout, access: AccessStore): Hono {
+export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: EntitlementStore, catalog: BillingCatalogStore, rollout: GameRollout, access: AccessStore, calls?: CallDataStore, voiceBudget?: VoiceBudget | null): Hono {
   const err = (code: ErrorCode, status: 400 | 401 | 404) => Response.json({ error: code }, { status });
+  const billingView = (settings: CatalogSettings, now: number) => ({
+    settings: effectiveSettings(settings, now), catalog: catalogAt(settings, now, true),
+    effectivePriceAt: effectivePriceAt(settings, now),
+  });
 
-  // In FRONT of the token check, so a rejected guess still costs a token — behind it the limiter would
-  // throttle only the owner. Its own bucket map, like every other route's: abuse of one endpoint must
-  // not starve another, and granting a plan is the one call here that must stay available.
-  app.use('/v1/admin/*', ipBucketLimiter(IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC));
+  // Wrong tokens consume the guessing budget. Authorized list scans have their own bounded budget.
+  const authorized = (c: Context) => {
+    const header = c.req.header('authorization') ?? '';
+    return constantTimeEqual(header.startsWith('Bearer ') ? header.slice(7) : '', token);
+  };
+  app.use('/v1/admin/*', ipBucketLimiter(IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC, c => !authorized(c)));
 
   app.use('/v1/admin/*', async (c, next) => {
-    const header = c.req.header('authorization') ?? '';
-    const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+    c.header('Cache-Control', 'private, no-store');
     // Length is checked inside `constantTimeEqual`, which is what keeps `timingSafeEqual` from throwing
     // on a short token and answering through the exception instead of the comparison.
-    if (!constantTimeEqual(presented, token)) return err(ErrorCode.Unauthorized, 401);
+    if (!authorized(c)) return err(ErrorCode.Unauthorized, 401);
     await next();
   });
+  const listLimit = ipBucketLimiter(64, 2);
+  const ownerLimit = ipBucketLimiter(30, 1);
+  app.use('/v1/admin/*', (c, next) =>
+    (c.req.method === 'GET' && c.req.path === '/v1/admin/accounts' ? listLimit : ownerLimit)(c, next));
 
   app.get('/v1/admin/stats', async (c) => {
     const [accounts, rows] = await Promise.all([auth.countAccounts(), ent.statsRows()]);
@@ -54,22 +70,124 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
   app.get('/v1/admin/billing', async (c) => {
     c.header('Cache-Control', 'no-store');
     const settings = await catalog.get();
-    return c.json({ settings, catalog: catalogAt(settings, Date.now(), true) });
+    return c.json(billingView(settings, Date.now()));
   });
   app.post('/v1/admin/billing', async (c) => {
-    const body = CatalogSettingsSchema.safeParse(await c.req.json().catch(() => null));
+    const body = CatalogEditSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return err(ErrorCode.BadRequest, 400);
-    const settings = await catalog.replace(body.data.revision, body.data.campaign);
+    const { revision, campaign, regularPrices, scheduledPrices, expectedEffectivePriceAt } = body.data;
+    if ((regularPrices !== undefined || scheduledPrices !== undefined) && expectedEffectivePriceAt === undefined)
+      return err(ErrorCode.BadRequest, 400);
+    let settings;
+    try {
+      settings = await catalog.replace(revision, campaign, {
+        ...(regularPrices !== undefined ? { regularPrices } : {}),
+        ...(scheduledPrices !== undefined ? { scheduledPrices } : {}),
+      }, expectedEffectivePriceAt);
+    } catch (error) {
+      if (error instanceof CatalogValidationError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
     if (!settings) return c.json({ error: 'catalog_conflict' }, 409);
     c.header('Cache-Control', 'no-store');
-    return c.json({ settings, catalog: catalogAt(settings, Date.now(), true) });
+    return c.json(billingView(settings, Date.now()));
+  });
+
+  app.get('/v1/admin/accounts', async (c) => {
+    const after = c.req.query('after') ?? '';
+    const limit = Number(c.req.query('limit') ?? '100');
+    const now = Number(c.req.query('asOf') ?? Date.now());
+    if (after.length > 256 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200 ||
+        !Number.isSafeInteger(now) || now > Date.now() || now < Date.now() - 86_400_000)
+      return err(ErrorCode.BadRequest, 400);
+    const accounts = await auth.listAdminAccounts(after, limit + 1);
+    const page = accounts.slice(0, limit);
+    const ids = page.map(row => row.accountId);
+    const available = await access.available();
+    const [entitlements, profiles, activity, roster] = await Promise.all([
+      ent.getMany(ids),
+      available ? access.getMany<AccessAccount>(ids.map(id => 'account:' + id)) : new Map<string, AccessAccount>(),
+      available ? activitySummaries(access, ids, now) : new Map<string, ReturnType<typeof activitySummary>>(),
+      rollout.store.exists().then(exists => exists ? rollout.store.getTesterRoster() : null),
+    ]);
+    return c.json({
+      accounts: page.map(account => ({
+        ...account, login: profiles.get('account:' + account.accountId)?.login ?? null,
+        entitlement: evaluate(entitlements.get(account.accountId), now),
+        tester: roster?.configured ? roster.accountIds.includes(account.accountId) : null,
+        activity: activity.get(account.accountId) ?? null,
+      })),
+      nextCursor: accounts.length > limit ? page[page.length - 1].accountId : null,
+      serverTime: now,
+    });
+  });
+
+  app.get('/v1/admin/accounts/lookup', async c => {
+    const query = c.req.query('query')?.trim() ?? '';
+    if (!query || query.length > 256) return err(ErrorCode.BadRequest, 400);
+    const available = await access.available();
+    const id = await auth.getAdminAccount(query) ? query :
+      available && indexKeyConfigured() && validLogin(query) ? await access.get<string>('login:' + keyedHash('access-login', normalizeLogin(query))) : undefined;
+    if (!id || !await auth.getAdminAccount(id)) return err(ErrorCode.NoSuchAccount, 404);
+    return c.json({ accountId: id, login: available ? (await access.get<AccessAccount>('account:' + id))?.login ?? null : null });
   });
 
   app.get('/v1/admin/accounts/:id', async (c) => {
     const id = c.req.param('id');
-    if (!(await auth.getAccount(id))) return err(ErrorCode.NoSuchAccount, 404);
-    const row = await ent.get(id);
-    return c.json({ accountId: id, entitlement: evaluate(row, Date.now()) });
+    const account = await auth.getAdminAccount(id);
+    if (!account) return err(ErrorCode.NoSuchAccount, 404);
+    const available = await access.available();
+    const now = Date.now();
+    const period = Number(c.req.query('period') ?? 30);
+    if (![7, 30, 90].includes(period)) return err(ErrorCode.BadRequest, 400);
+    const voiceAvailable = voiceBudget && calls && await calls.available();
+    const [row, profile, activity, devices, roster, voiceUsed] = await Promise.all([
+      ent.get(id),
+      available ? access.get<AccessAccount>('account:' + id) : undefined,
+      available ? access.get<ActivityRecord>(activityKey(id)) : undefined,
+      auth.listDevices(id),
+      rollout.store.exists().then(exists => exists ? rollout.store.getTesterRoster() : null),
+      voiceAvailable && calls && voiceBudget ? readVoiceUsage(calls, voiceBudget, id, now) : null,
+    ]);
+    return c.json({
+      ...account, login: profile?.login ?? null, entitlement: evaluate(row, now),
+      tester: roster?.configured ? roster.accountIds.includes(id) : null,
+      activity: activitySummary(activity, now), ...activityHistory(activity, now, period), historyPeriod: period, devices,
+      voice: voiceUsed,
+      supportBonus: { credits: PRO_AI_BONUS, baseLimit: PRO_AI_REQUESTS },
+      serverTime: now,
+    });
+  });
+
+  app.get('/v1/admin/accounts/:id/history', async c => {
+    const id = c.req.param('id');
+    const now = Number(c.req.query('asOf'));
+    const before = Number(c.req.query('before'));
+    const period = Number(c.req.query('period'));
+    if (![7, 30, 90].includes(period) || !Number.isSafeInteger(now) || now > Date.now() ||
+        now < Date.now() - 86_400_000 || !Number.isSafeInteger(before) || before > now || before < now - period * 86_400_000)
+      return err(ErrorCode.BadRequest, 400);
+    if (!await auth.getAdminAccount(id)) return err(ErrorCode.NoSuchAccount, 404);
+    const activity = await access.available() ? await access.get<ActivityRecord>(activityKey(id)) : undefined;
+    return c.json(activityHistory(activity, now, period, before));
+  });
+
+  const rosterView = async (roster: Awaited<ReturnType<typeof rollout.store.getTesterRoster>>) => {
+    const profiles = await access.available() ? await access.getMany<AccessAccount>(roster.accountIds.map(id => 'account:' + id)) : new Map<string, AccessAccount>();
+    return { ...roster, members: roster.accountIds.map(accountId => ({ accountId, login: profiles.get('account:' + accountId)?.login ?? null })) };
+  };
+  app.get('/v1/admin/testers', async c => c.json(await rosterView(await rollout.store.getTesterRoster())));
+  app.post('/v1/admin/testers', async c => {
+    const edit = TesterRosterSchema.safeParse(await c.req.json().catch(() => null));
+    if (!edit.success) return err(ErrorCode.BadRequest, 400);
+    const result = await access.atomic(async () => {
+      for (const id of edit.data.accountIds) if (!await auth.getAccount(id)) return { missing: id } as const;
+      const roster = await rollout.store.replaceTesterRoster(edit.data);
+      return { roster: roster ? await rosterView(roster) : null } as const;
+    });
+    if ('missing' in result) return c.json({ error: 'no_such_account', accountId: result.missing }, 400);
+    if (!result.roster) return c.json({ error: 'tester_conflict' }, 409);
+    return c.json(result.roster);
   });
 
   app.get('/v1/admin/features', async (c) => {
@@ -101,10 +219,12 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
       const result = await access.atomic(async () => {
         const current = await rollout.store.get(key.data);
         if (current.revision !== edit.data.expectedRevision) return { kind: 'conflict' } as const;
-        for (const id of edit.data.testAccountIds) {
+        const roster = await rollout.store.getTesterRoster();
+        const next = roster.configured ? { ...edit.data, testAccountIds: [] } : edit.data;
+        for (const id of next.testAccountIds) {
           if (!(await auth.getAccount(id))) return { kind: 'missing', id } as const;
         }
-        const settings = await rollout.store.replace(key.data, edit.data);
+        const settings = await rollout.store.replace(key.data, next);
         return settings ? { kind: 'saved', settings } as const : { kind: 'conflict' } as const;
       });
       if (result.kind === 'missing') return c.json({ error: 'no_such_account', accountId: result.id }, 400);
@@ -126,218 +246,39 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
       return { row: next ?? undefined, result: next };
     });
     if (!row) return c.json({ error: 'active_pro_required' }, 409);
-    c.header('Cache-Control', 'no-store');
     return c.json({ accountId: id.data, entitlement: evaluate(row, now) });
   });
 
   app.post('/v1/admin/grant', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { accountId?: unknown; days?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { accountId?: unknown; days?: unknown; expectedPaidUntil?: unknown } | null;
     const id = typeof body?.accountId === 'string' ? body.accountId.trim() : '';
     const days = typeof body?.days === 'number' ? Math.trunc(body.days) : NaN;
     if (!id || !Number.isFinite(days) || days < 1 || days > MAX_GRANT_DAYS) return err(ErrorCode.BadRequest, 400);
+    const expected = body?.expectedPaidUntil;
+    if (expected !== undefined && expected !== null && (typeof expected !== 'number' || !Number.isSafeInteger(expected))) return err(ErrorCode.BadRequest, 400);
 
     // Existence lives in the AUTH store: an entitlement row is only created by a trial or a payment, so
     // `ent.get` answers null for a typo and for an ordinary free user alike. Without this a mistyped id
     // writes an orphan row for an account that cannot exist, and the real buyer is told it worked.
-    if (!(await auth.getAccount(id))) return err(ErrorCode.NoSuchAccount, 404);
-
-    const now = Date.now();
     // `mutate`, not get → put: the store's own contract says a plain read-modify-write is not good
     // enough for spending money. A grant issued while the user is burning AI quota would otherwise
     // write back a whole row and erase one of the two.
-    const row = await ent.mutate(id, (current) => {
-      const next = applyPayment(current, id, now, days);
-      return { row: next, result: next };
+    const now = Date.now();
+    const result = await access.atomic(async () => {
+      if (!await auth.getAccount(id)) return { kind: 'missing' } as const;
+      const row = await ent.mutate(id, (current) => {
+        if (expected !== undefined && (current?.paidUntil ?? null) !== expected) return { result: null };
+        const next = applyPayment(current, id, now, days);
+        return { row: next, result: next };
+      });
+      return row ? { kind: 'granted', row } as const : { kind: 'conflict' } as const;
     });
+    if (result.kind === 'missing') return err(ErrorCode.NoSuchAccount, 404);
+    if (result.kind === 'conflict') return c.json({ error: 'grant_conflict' }, 409);
+    const { row } = result;
     console.log(`[admin] granted ${days}d to ${id}, paid until ${new Date(row.paidUntil ?? 0).toISOString()}`);
     return c.json({ accountId: id, entitlement: evaluate(row, now) });
   });
 
   return app;
-}
-
-/**
- * The page, served by this server rather than built into the app.
- *
- * The first design put an `/admin` route in the client bundle behind a build flag. It does not work:
- * `lazy(() => import(...))` is not treated as side-effect-free, so the chunk ships anyway — and the
- * service worker precaches `**\/*.js`, which would push the admin UI onto every user's device and leave
- * it fetchable by anyone reading the precache manifest. Serving it from the process that already holds
- * the token means it exists exactly where the token does, and same-origin sidesteps CORS.
- */
-export function adminPage(): string {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DayEnglish admin</title>
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; padding: 24px; background: #12141c; color: #ece8dd;
-         font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  h1 { font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: #57c9bd; margin: 0 0 20px; }
-  fieldset { border: 1px solid #2a2e3e; border-radius: 4px; margin: 0 0 20px; padding: 14px 16px; }
-  legend { color: #57c9bd; padding: 0 6px; }
-  input, button { font: inherit; background: #1a1d29; color: inherit;
-                  border: 1px solid #2a2e3e; border-radius: 4px; padding: 7px 10px; max-width:100%; box-sizing:border-box; }
-  button { cursor: pointer; }
-  button:hover { border-color: #57c9bd; }
-  table { border-collapse: collapse; }
-  td { padding: 3px 18px 3px 0; }
-  td:last-child { color: #57c9bd; text-align: right; }
-  .muted { color: #8b90a0; }
-  .bad { color: #e8706a; }
-  .ok { color: #57c9bd; }
-  pre { white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; }
-  ${featureFormStyles}
-</style></head><body>
-<h1>DayEnglish · admin</h1>
-
-<fieldset><legend>token</legend>
-  <input id="tok" type="password" size="34" placeholder="ADMIN_TOKEN" autocomplete="off">
-  <button id="save">use</button>
-  <span id="who" class="muted"></span>
-</fieldset>
-
-<fieldset><legend>counts</legend>
-  <div id="stats" class="muted">—</div>
-  <p class="muted">Whatever database this server is pointed at. Accounts that exist now, not ever registered.</p>
-</fieldset>
-
-<fieldset><legend>AI budget support bonus</legend>
-  <label>Account ID <input id="bonus-id" size="26" autocomplete="off"></label>
-  <button id="bonus-btn">Grant +${PRO_AI_BONUS} credits</button>
-  <p class="muted">Active Pro only. One bonus per current 30-day budget period.</p>
-  <div id="bonus-out" role="status"></div>
-</fieldset>
-
-<fieldset><legend>grant pro</legend>
-  <input id="gid" size="26" placeholder="account id" autocomplete="off">
-  <input id="gdays" type="number" value="30" min="1" max="${MAX_GRANT_DAYS}" style="width:6em">
-  <button id="grant">grant</button>
-  <p class="muted">Adds to whatever the account already has. There is no undo.</p>
-  <pre id="out"></pre>
-</fieldset>
-
-<fieldset><legend>Распродажа Pro · время Москвы (UTC+3)</legend>
-  <p>Постоянные планы: 30 дней — 199 ₽; 90 дней — 499 ₽; 365 дней — 1499 ₽.</p>
-  <p id="sale-status" role="status">Введите токен и загрузите настройки.</p>
-  <form id="sale-form">
-    <p><label>ID новой кампании <input id="sale-id" required pattern="[a-z0-9-]{1,60}" maxlength="60"></label></p>
-    <p><label>Название <input id="sale-title" required maxlength="80"></label></p>
-    <p><label>Начало <input id="sale-start" type="datetime-local" required></label></p>
-    <p><label>Окончание (не включительно) <input id="sale-end" type="datetime-local" required></label></p>
-    <p>Например, для акции по 10 ноября включительно укажите 11 ноября, 00:00.</p>
-    <p><label>1 месяц, ₽ <input id="sale-month" type="number" min="0.01" max="198.99" step="0.01" required></label></p>
-    <p><label>3 месяца, ₽ <input id="sale-quarter" type="number" min="0.01" max="498.99" step="0.01" required></label></p>
-    <p><label>Год, ₽ <input id="sale-year" type="number" min="0.01" max="1498.99" step="0.01" required></label></p>
-    <button id="sale-save" disabled>Сохранить расписание</button>
-    <button id="sale-disable" type="button" disabled>Отключить акцию</button>
-    <button id="sale-load" type="button">Обновить настройки</button>
-  </form>
-  <p>Расписание работает автоматически по часам сервера. Для следующей акции используйте новый ID.
-    Изменения касаются новых заказов; ранее созданные сохраняют свою сумму.</p>
-</fieldset>
-
-${featureForm}
-
-<script>
-  // sessionStorage, not localStorage: an owner token outliving a closed tab on a shared machine is the
-  // thing this is meant to make harder.
-  const KEY = 'dayenglish-admin-token';
-  const $ = (id) => document.getElementById(id);
-  const tok = () => sessionStorage.getItem(KEY) || '';
-  const api = (path, init) => fetch(path, {
-    ...init,
-    headers: { ...(init && init.headers), authorization: 'Bearer ' + tok(), 'content-type': 'application/json' },
-  });
-
-  async function stats() {
-    if (!tok()) { $('stats').textContent = 'token first'; return; }
-    const r = await api('/v1/admin/stats');
-    if (!r.ok) { $('stats').innerHTML = '<span class="bad">' + r.status + '</span>'; return; }
-    const s = await r.json();
-    $('stats').innerHTML = '<table>' + Object.entries(s)
-      .map(([k, v]) => '<tr><td>' + k + '</td><td>' + v + '</td></tr>').join('') + '</table>';
-  }
-
-  $('save').onclick = () => {
-    if (featureHasDraft() && !confirm('Сменить токен и сбросить черновик настроек функций?')) return;
-    sessionStorage.setItem(KEY, $('tok').value.trim());
-    $('tok').value = '';
-    resetFeatureAuth();
-    featureStatus('');
-    if (tok()) loadFeatures();
-    stats();
-    loadSale();
-  };
-  $('bonus-btn').onclick = async () => {
-    const id = $('bonus-id').value.trim();
-    if (!id || !confirm('Grant ${PRO_AI_BONUS} extra credits for the current Pro period to ' + id + '?')) return;
-    $('bonus-btn').disabled = true;
-    try {
-      const r = await api('/v1/admin/ai-bonus', { method: 'POST', body: JSON.stringify({ accountId: id }) });
-      const data = await r.json();
-      $('bonus-out').textContent = r.ok ? 'Budget: ' + data.entitlement.ai.used + ' / ' + data.entitlement.ai.limit : 'Error: ' + data.error;
-    } catch {
-      $('bonus-out').textContent = 'Could not verify the result. Retrying in the same period is safe.';
-    } finally { $('bonus-btn').disabled = false; }
-  };
-  $('grant').onclick = async () => {
-    const body = JSON.stringify({ accountId: $('gid').value.trim(), days: Number($('gdays').value) });
-    const r = await api('/v1/admin/grant', { method: 'POST', body });
-    const text = await r.text();
-    $('out').innerHTML = '<span class="' + (r.ok ? 'ok' : 'bad') + '">' + r.status + '</span> ' +
-      text.replace(/[<&]/g, (ch) => (ch === '<' ? '&lt;' : '&amp;'));
-    if (r.ok) stats();
-  };
-  $('who').textContent = location.origin;
-  let saleRevision = null;
-  let saleBusy = false;
-  const moscowInput = ms => new Date(ms + 3 * 3600000).toISOString().slice(0,16);
-  function showSale(data) {
-    saleRevision = data.settings.revision;
-    const c = data.settings.campaign;
-    $('sale-status').textContent = c ? (data.catalog.campaign ? 'Акция активна.' : data.catalog.serverTime < c.startsAt ? 'Акция запланирована.' : 'Акция завершена. Действуют стандартные цены.') : 'Акция отключена. Действуют стандартные цены.';
-    if (c) {
-      $('sale-id').value = c.id; $('sale-title').value = c.title;
-      $('sale-start').value = moscowInput(c.startsAt); $('sale-end').value = moscowInput(c.endsAt);
-      for (const [key, code] of [['month','pro_month'],['quarter','pro_quarter'],['year','pro_year']]) $('sale-' + key).value = c.prices[code] / 100;
-    }
-    $('sale-save').disabled = false; $('sale-disable').disabled = !c;
-  }
-  async function loadSale() {
-    if (saleBusy || !tok()) return;
-    saleBusy = true;
-    try {
-      const r = await api('/v1/admin/billing', { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      showSale(await r.json());
-    } catch { saleRevision = null; $('sale-save').disabled = true; $('sale-disable').disabled = true; $('sale-status').textContent = 'Не удалось загрузить настройки. Проверьте токен и соединение.'; }
-    finally { saleBusy = false; }
-  }
-  async function saveSale(campaign) {
-    if (saleBusy || saleRevision == null) return;
-    saleBusy = true; $('sale-save').disabled = true; $('sale-disable').disabled = true;
-    try {
-      const r = await api('/v1/admin/billing', { method: 'POST', body: JSON.stringify({ revision: saleRevision, campaign }) });
-      if (r.status === 409) { saleRevision = null; $('sale-status').textContent = 'Настройки изменены в другой вкладке. Обновите их перед сохранением.'; return; }
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      showSale(await r.json());
-    } catch { saleRevision = null; $('sale-status').textContent = 'Результат сохранения неизвестен. Обновите настройки перед повтором.'; }
-    finally { saleBusy = false; }
-  }
-  $('sale-load').onclick = loadSale;
-  $('sale-disable').onclick = () => { if (confirm('Отключить акцию для новых заказов?')) saveSale(null); };
-  $('sale-form').onsubmit = event => {
-    event.preventDefault();
-    const campaign = { id: $('sale-id').value, title: $('sale-title').value.trim(),
-      startsAt: Date.parse($('sale-start').value + ':00+03:00'), endsAt: Date.parse($('sale-end').value + ':00+03:00'),
-      prices: { pro_month: Math.round(Number($('sale-month').value)*100), pro_quarter: Math.round(Number($('sale-quarter').value)*100), pro_year: Math.round(Number($('sale-year').value)*100) } };
-    if (!(campaign.endsAt > campaign.startsAt)) { $('sale-status').textContent = 'Окончание должно быть позже начала.'; return; }
-    if (confirm('Применить расписание и цены к новым заказам?')) saveSale(campaign);
-  };
-  stats();
-  loadSale();
-  ${featureFormScript}
-</script>
-</body></html>`;
 }
