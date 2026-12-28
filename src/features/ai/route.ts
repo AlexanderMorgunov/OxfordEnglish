@@ -61,7 +61,9 @@ export async function runTaskResult(req: AiTaskRequest, config: AiConfig | null,
         return { content: res.content, path: 'managed' };
       } catch (error) {
         requireActive();
-        if (error instanceof ApiFailure && ['quota_exhausted', 'no_plan'].includes(error.code)) void useEntitlement.getState().load();
+        if (error instanceof ApiFailure && error.code === 'no_plan') void useEntitlement.getState().load(true);
+        else if (error instanceof ApiFailure && error.ai) useEntitlement.getState().applyUsage(error.ai);
+        else if (canFallback(error)) void useEntitlement.getState().load(true);
         if (!isConfigured(config) || !canFallback(error)) throw error;
       }
     }

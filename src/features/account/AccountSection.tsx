@@ -5,7 +5,6 @@ import { Button, Card, Input, PixelImage } from '@/shared/ui';
 import { QrScanner } from './QrScanner';
 import { useHasCamera } from '@/shared/lib/useHasCamera';
 import { TotpEnroll, TotpRecover } from './TotpSection';
-import { QuotaNotice } from './QuotaNotice';
 import { PlanSection } from './PlanSection';
 import { avatarSrc } from './avatar';
 import { recoveryFileBody } from './recoveryFile';
@@ -63,8 +62,9 @@ function AccountAccessEntry() {
   if (ready !== 'new') return <div><p role="status" className="text-sm text-muted">{ready === 'loading' ? ru ? 'Проверяем доступ…' : 'Checking access…' : ru ? 'Не удалось связаться с сервером.' : 'Could not reach the server.'}</p>{ready === 'error' && <Button onClick={() => setAttempt(v => v + 1)}>{ru ? 'Повторить' : 'Retry'}</Button>}</div>;
   return <div className="settings-account-content">
     {status === 'authenticated' ? <>
+      {!pendingKey && <PlanSection ru={ru} />}
       {pendingKey ? <SaveRecoveryKey recoveryKey={pendingKey} accountId={accountId} continueLabel={ru ? 'Готово' : 'Done'} onContinue={() => useAccount.getState().confirmRecoveryKey()} /> : <AccessFlow key={session} initial="manage" />}
-      <QuotaNotice /><PlanSection ru={ru} />
+      {pendingKey && <PlanSection ru={ru} />}
       <div className="mt-5"><DeviceManager ru={ru} thisDeviceId={deviceId} /></div>
       <Button className="mt-5" variant="ghost" onClick={() => setConfirmLogout(true)}>{ru ? 'Выйти на этом устройстве' : 'Sign out on this device'}</Button>
       {confirmLogout && <div className="settings-confirm mt-3"><p className="text-sm">{ru ? 'Книги, слова и прогресс останутся здесь. Для повторного входа понадобятся логин и пароль, прежний ключ или другое подключённое устройство.' : 'Books, words and progress stay here. Sign in again with your username and password, legacy key or another linked device.'}</p><div className="mt-3 flex flex-wrap gap-2"><Button variant="ghost" onClick={() => setConfirmLogout(false)}>{ru ? 'Отмена' : 'Cancel'}</Button><Button onClick={() => void useAccount.getState().logout()}>{ru ? 'Выйти' : 'Sign out'}</Button></div></div>}
@@ -221,6 +221,7 @@ function AccountSectionBody() {
           {/* The avatar is derived from the account id, so it needs no state and matches on every
               device. It is here because this block otherwise reads as a console dump — a bare hash is
               a poor thing to greet someone with right after they saved a recovery key. */}
+          <PlanSection ru={ru} />
           <div className="mb-1 flex items-center gap-2.5">
             {accountId && (
               <PixelImage
@@ -242,7 +243,6 @@ function AccountSectionBody() {
               usually does — leaves no gap behind it. */}
           <div className="space-y-2">
             {accountId && <AccountIdBlock ru={ru} accountId={accountId} />}
-            <QuotaNotice />
           </div>
           <Button size="sm" variant="ghost" className="mt-4" onClick={() => setConfirmLogout(true)}>
             {ru ? 'Выйти' : 'Log out'}
@@ -251,7 +251,6 @@ function AccountSectionBody() {
             <p className="text-sm">{ru ? 'Выйти на этом устройстве? Книги, слова и прогресс останутся здесь. Для повторного входа понадобится ключ или другое подключённое устройство.' : 'Log out on this device? Books, words and progress will stay here. You will need your key or another linked device to sign in again.'}</p>
             <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmLogout(false)}>{ru ? 'Отмена' : 'Cancel'}</Button><Button size="sm" disabled={busy} onClick={() => { setConfirmLogout(false); void logout(); }}>{ru ? 'Подтвердить выход' : 'Confirm logout'}</Button></div>
           </div>}
-          <PlanSection ru={ru} />
           <TotpEnroll
             key={sessionRevision}
             ru={ru}

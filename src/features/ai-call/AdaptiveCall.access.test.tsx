@@ -69,12 +69,12 @@ test('unknown access and low/spent quota have appropriate next actions rather th
   expect(load).toHaveBeenCalledOnce();
   act(() => useEntitlement.setState({ entitlement: { ...paid, ai: { used: 95, limit: 100 } } }));
   expect(callButton()).toBeDisabled();
-  expect(screen.getByText(/нужно 6 AI-запросов. Осталось 5/)).toBeVisible();
+  expect(screen.getByText(/Посмотрите остаток бюджета/)).toBeVisible();
   expect(offer()).toBeNull();
   act(() => useEntitlement.setState({ entitlement: { ...paid, ai: { used: 100, limit: 100 } } }));
   expect(screen.getByText('Лимит AI на этот период исчерпан')).toBeVisible();
   expect(offer()).toBeNull();
-  act(() => useEntitlement.setState({ entitlement: { ...paid, ai: { used: 94, limit: 100 } } }));
+  act(() => useEntitlement.setState({ entitlement: { ...paid, ai: { used: 82, limit: 100 } } }));
   expect(callButton()).toBeEnabled();
 });
 

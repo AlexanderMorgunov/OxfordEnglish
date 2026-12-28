@@ -79,6 +79,8 @@ const TABLES: Table[] = [
         .withColumn(new Column('trial_started_at', ts()))
         .withColumn(new Column('paid_until', ts()))
         .withColumn(new Column('ai_used', u32()))
+        .withColumn(new Column('ai_bonus', u32()))
+        .withColumn(new Column('ai_revision', u32()))
         .withColumn(new Column('window_started_at', ts()))
         .withPrimaryKey('account_id'),
   },
@@ -251,6 +253,8 @@ const INDEXES: Array<{ table: string; name: string; columns: string[]; why: stri
  * pre-existing row reads NULL and the code must already treat that as the absent case.
  */
 const COLUMNS: Array<{ table: string; name: string; type: ReturnType<typeof utf8>; why: string }> = [
+  { table: 'entitlements', name: 'ai_bonus', type: u32(), why: 'one support bonus per Pro quota window' },
+  { table: 'entitlements', name: 'ai_revision', type: u32(), why: 'order authoritative quota snapshots' },
   { table: 'refresh_tokens', name: 'rotation_receipt', type: utf8(), why: 'encrypted recovery receipt for an interrupted refresh' },
   { table: 'payment_grants', name: 'invoice_id', type: utf8(), why: 'the acquirer identifies a payment by invoice, not by our token' },
   { table: 'payment_grants', name: 'amount_kopecks', type: u32(), why: 'a valid signature proves who sent the callback, not what was priced' },

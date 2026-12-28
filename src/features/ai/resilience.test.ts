@@ -22,6 +22,8 @@ beforeEach(async () => {
   useEntitlement.setState({ entitlement: plan });
   useAccount.setState({ status: 'authenticated', accountId: 'synthetic-owner', getAccessToken: async () => 'synthetic-token' });
   useAiStore.getState().setConfig(config);
+  // Managed quota reconciliation is independent from the BYOK transport under test.
+  vi.spyOn(api, 'getEntitlement').mockRejectedValue(new ApiFailure('network', 0));
   await db.open(); await db.translations.clear();
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });

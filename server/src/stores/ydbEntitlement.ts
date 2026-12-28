@@ -2,7 +2,7 @@
  * EntitlementStore on YDB. Three tables, and the split between them is the PII firewall from
  * docs/backend-v1-design.md §Privacy — `entitlements` carries no payment reference and `payment_grants`
  * carries no account id, so neither query can reconstruct "who paid":
- *   entitlements(account_id PK, trial_started_at?, paid_until?, ai_used, window_started_at)
+ *   entitlements(account_id PK, trial_started_at?, paid_until?, ai_used, window_started_at, ai_bonus, ai_revision)
  *   trial_claims(install_hash PK, claimed_at)            -- hashed, see entitlements.installHash; TTL'd
  *   payment_grants(grant_token PK, payment_ref, invoice_id, amount_kopecks, days, bound_to?,
  *                  paid, redeemed, created_at, paid_at?)  -- INDEX by_invoice(invoice_id)
@@ -16,6 +16,8 @@ import { randomBytes } from 'node:crypto';
 import {
   bindHash,
   applyPayment,
+  grantTrial,
+  type TrialClaimResult,
   type EntitlementStore,
   type EntitlementRow,
   type Mutation,
@@ -23,7 +25,7 @@ import {
   type GrantPaidResult,
   type RedeemResult,
 } from '../entitlements.js';
-import { query, withSerializableTx, TypedValues as T, Types, num } from '../ydb.js';
+import { atomicQuery, query, withSerializableTx, TypedValues as T, Types, num } from '../ydb.js';
 import type { StatsRow } from '../adminStats.js';
 
 /** YDB Timestamp comes back as a Date (or micros); normalize to epoch ms. */
@@ -39,9 +41,23 @@ const optTs = (ms: number | undefined) =>
   ms == null ? T.optionalNull(Types.TIMESTAMP) : T.optional(T.timestamp(new Date(ms)));
 
 export class YdbEntitlementStore implements EntitlementStore {
+  atomic<T>(work: () => Promise<T>): Promise<T> { return atomicQuery(work); }
+
+  claimTrial(accountId: string, hash: string, now: number): Promise<TrialClaimResult> {
+    return this.atomic(async () => {
+      const row = await this.get(accountId);
+      if (row?.trialStartedAt != null || row?.paidUntil != null) return { status: 'granted', row };
+      if (await this.trialClaimed(hash)) return { status: 'already_claimed' };
+      const next = grantTrial(row, accountId, now);
+      await this.put(next);
+      await this.markTrialClaimed(hash);
+      return { status: 'granted', row: next };
+    });
+  }
+
   async get(accountId: string): Promise<EntitlementRow | null> {
     const [rows] = await query(
-      'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at FROM entitlements WHERE account_id=$a;',
+      'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision FROM entitlements WHERE account_id=$a;',
       { $a: T.utf8(accountId) }
     );
     const r = rows[0];
@@ -51,6 +67,8 @@ export class YdbEntitlementStore implements EntitlementStore {
       trialStartedAt: r.trial_started_at == null ? undefined : tsMs(r.trial_started_at),
       paidUntil: r.paid_until == null ? undefined : tsMs(r.paid_until),
       aiUsed: num(r.ai_used),
+      aiBonus: num(r.ai_bonus),
+      aiRevision: num(r.ai_revision),
       windowStartedAt: tsMs(r.window_started_at),
     };
   }
@@ -68,13 +86,15 @@ export class YdbEntitlementStore implements EntitlementStore {
 
   async put(row: EntitlementRow): Promise<void> {
     await query(
-      'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp;' +
-        'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at) VALUES ($a, $t, $p, $u, $w);',
+      'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp; DECLARE $b AS Uint32; DECLARE $v AS Uint32;' +
+        'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision) VALUES ($a, $t, $p, $u, $w, $b, $v);',
       {
         $a: T.utf8(row.accountId),
         $t: optTs(row.trialStartedAt),
         $p: optTs(row.paidUntil),
         $u: T.uint32(row.aiUsed),
+        $b: T.uint32(row.aiBonus ?? 0),
+        $v: T.uint32(row.aiRevision ?? 0),
         $w: T.timestamp(new Date(row.windowStartedAt)),
       }
     );
@@ -85,7 +105,7 @@ export class YdbEntitlementStore implements EntitlementStore {
   async mutate<R>(accountId: string, decide: (row: EntitlementRow | null) => Mutation<R>): Promise<R> {
     return withSerializableTx(async (tx) => {
       const rows = await tx.exec(
-        'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at FROM entitlements WHERE account_id=$a;',
+        'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision FROM entitlements WHERE account_id=$a;',
         { $a: T.utf8(accountId) }
       );
       const r = rows[0]?.[0];
@@ -95,6 +115,8 @@ export class YdbEntitlementStore implements EntitlementStore {
             trialStartedAt: r.trial_started_at == null ? undefined : tsMs(r.trial_started_at),
             paidUntil: r.paid_until == null ? undefined : tsMs(r.paid_until),
             aiUsed: num(r.ai_used),
+            aiBonus: num(r.ai_bonus),
+            aiRevision: num(r.ai_revision),
             windowStartedAt: tsMs(r.window_started_at),
           }
         : null;
@@ -102,8 +124,8 @@ export class YdbEntitlementStore implements EntitlementStore {
       const { row, result } = decide(current);
       await tx.exec(
         row
-          ? 'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp;' +
-            'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at) VALUES ($a, $t, $p, $u, $w);'
+          ? 'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp; DECLARE $b AS Uint32; DECLARE $v AS Uint32;' +
+            'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision) VALUES ($a, $t, $p, $u, $w, $b, $v);'
           : 'SELECT 1;', // nothing to write, but the tx still has to commit
         row
           ? {
@@ -111,6 +133,8 @@ export class YdbEntitlementStore implements EntitlementStore {
               $t: optTs(row.trialStartedAt),
               $p: optTs(row.paidUntil),
               $u: T.uint32(row.aiUsed),
+              $b: T.uint32(row.aiBonus ?? 0),
+              $v: T.uint32(row.aiRevision ?? 0),
               $w: T.timestamp(new Date(row.windowStartedAt)),
             }
           : {},
@@ -259,7 +283,7 @@ export class YdbEntitlementStore implements EntitlementStore {
       }
 
       const [entRows] = await tx.exec(
-        'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at FROM entitlements WHERE account_id=$a;',
+        'DECLARE $a AS Utf8; SELECT trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision FROM entitlements WHERE account_id=$a;',
         { $a: T.utf8(accountId) }
       );
       const e = entRows[0];
@@ -269,6 +293,8 @@ export class YdbEntitlementStore implements EntitlementStore {
             trialStartedAt: e.trial_started_at == null ? undefined : tsMs(e.trial_started_at),
             paidUntil: e.paid_until == null ? undefined : tsMs(e.paid_until),
             aiUsed: num(e.ai_used),
+            aiBonus: num(e.ai_bonus),
+            aiRevision: num(e.ai_revision),
             windowStartedAt: tsMs(e.window_started_at),
           }
         : null;
@@ -282,13 +308,15 @@ export class YdbEntitlementStore implements EntitlementStore {
       // Partial UPSERT, as in redeemGrant: payment_ref, days and created_at are the audit trail.
       await tx.exec('DECLARE $g AS Utf8; UPSERT INTO payment_grants (grant_token, redeemed) VALUES ($g, true);', { $g: T.utf8(token) });
       await tx.exec(
-        'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp;' +
-          'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at) VALUES ($a, $t, $p, $u, $w);',
+        'DECLARE $a AS Utf8; DECLARE $t AS Timestamp?; DECLARE $p AS Timestamp?; DECLARE $u AS Uint32; DECLARE $w AS Timestamp; DECLARE $b AS Uint32; DECLARE $v AS Uint32;' +
+          'UPSERT INTO entitlements (account_id, trial_started_at, paid_until, ai_used, window_started_at, ai_bonus, ai_revision) VALUES ($a, $t, $p, $u, $w, $b, $v);',
         {
           $a: T.utf8(next.accountId),
           $t: optTs(next.trialStartedAt),
           $p: optTs(next.paidUntil),
           $u: T.uint32(next.aiUsed),
+          $b: T.uint32(next.aiBonus ?? 0),
+          $v: T.uint32(next.aiRevision ?? 0),
           $w: T.timestamp(new Date(next.windowStartedAt)),
         },
         true

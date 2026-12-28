@@ -37,7 +37,7 @@ test('no plan is the paywall talking, not the quota', () => {
 test('the warning names how much is left', () => {
   const n = quotaNotice(ent({ used: 8200, limit: 10000 }), true);
   expect(n?.level).toBe('warn');
-  expect(n?.text).toContain('1800');
+  expect(n?.text).toContain('18%');
 });
 
 test('a spent Pro budget names the reset date', () => {

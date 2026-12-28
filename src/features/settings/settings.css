@@ -394,3 +394,32 @@
     background: HighlightText;
   }
 }
+.ai-budget {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-ink);
+  min-width: 0;
+}
+.ai-budget-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+.ai-budget-track {
+  height: 12px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.ai-budget-track > div {
+  height: 100%;
+  border-radius: inherit;
+}

@@ -135,7 +135,7 @@ export const EntitlementSchema = z.object({
   active: z.boolean(),
   trialEndsAt: z.number().optional(),
   paidUntil: z.number().optional(),
-  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional() }),
+  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional(), revision: z.number().optional() }),
 });
 /** Claiming the trial passes the device's install id so a re-registered account on the same install
  *  doesn't get a second trial. A weak signal by construction (the client can mint a new one) — the
@@ -169,7 +169,7 @@ export const AiTaskRequestSchema = z.discriminatedUnion('task', [
 export const AiCompleteResponseSchema = z.object({
   content: z.string(),
   cached: z.boolean(),
-  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional() }),
+  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional(), revision: z.number().optional() }),
 });
 
 /** Total characters across a request's string inputs. Output is already bounded by the per-task token
@@ -270,6 +270,7 @@ export const ErrorCode = {
   QuotaExhausted: 'quota_exhausted',
   InputTooLarge: 'input_too_large',
   AiUnavailable: 'ai_unavailable',
+  AiProviderBudget: 'ai_provider_budget',
   BillingUnavailable: 'billing_unavailable',
   /** Deliberately covers "no such account", "not enrolled" and "wrong code" alike on the recovery
    *  path: distinguishing them would turn it into an account-id oracle. */

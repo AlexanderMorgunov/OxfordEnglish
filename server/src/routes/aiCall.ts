@@ -9,45 +9,50 @@ import { planTurn } from '../ai-call/scenario.js';
 import { allowedExtras, conversationSnapshot, conversationTurnLimit, initialConversation, isGuided, planGuidedTurn, type ConversationState } from '../ai-call/guided.js';
 import { callVoiceConfigured, speakCall } from '../ai-call/voice.js';
 import { InMemoryCallDataStore, type CallDataStore } from '../ai-call/store.js';
-import { useVoiceBudget, voiceBudgetFromEnv, type VoiceBudget } from '../ai-call/voiceBudget.js';
+import { useVoiceBudget, voiceBudgetFromEnv, voiceWindow, completeVoiceBudget, type VoiceBudget } from '../ai-call/voiceBudget.js';
 import { ipBucketLimiter } from '../rateLimit.js';
+import { ProviderBudgetUnavailable } from '../aiSpendBudget.js';
 import { IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC } from '../contract.js';
 
 const TTL = 45 * 60_000;
 const LEASE_MS = 40_000;
-const TURN_COST = 4;
-const REVIEW_COST = 2;
+const TURN_COST = 6;
+const REVIEW_COST = 12;
+const MAX_REVIEW_ATTEMPTS = 3;
+const voiceCost = (chars: number) => Math.ceil(chars / 5);
 const id = z.string().uuid();
 const turnInput = z.object({ sessionId: id, turnId: id, text: z.string().trim().min(1).max(320), source: z.enum(['voice', 'text']) });
-const startInput = z.object({ scenarioId: z.string().max(60).default('ben-interview'), extraGoals: z.array(z.string().max(60)).max(2).default([]) });
+const startInput = z.object({ scenarioId: z.string().max(60).default('ben-interview'), extraGoals: z.array(z.string().max(60)).max(2).default([]), textOnly: z.boolean().default(false), startId: id.optional() });
 const translateInput = z.object({ sessionId: id, turnId: id, speaker: z.enum(['learner', 'ben']) });
 const sessionInput = z.object({ sessionId: id });
 type TurnInput = z.infer<typeof turnInput>;
 type StoredTurn = CallTurn & { stateAfter: ConversationState };
 type Charge = { cost: number; windowStartedAt: number };
-type Lease = { token: string; identity: string; until: number; charge?: Charge };
-type Session = { id: string; expiresAt: number; state: ConversationState; history: StoredTurn[]; closed: boolean;
-  leases: Record<string, Lease>; text: Record<string, object> };
+type Lease = { token: string; identity: string; until: number; charge?: Charge; voiceCharge?: Charge };
+type Session = { id: string; expiresAt: number; state: ConversationState; history: StoredTurn[]; closed: boolean; textOnly?: boolean;
+  leases: Record<string, Lease>; text: Record<string, object>; reviewAttempts?: number; reviewCharge?: Charge; reviewClosed?: boolean };
+type StartReceipt = { identity: string; sessionId: string };
 type Operation = { key: string; identity: string; cost: number; cached?: object;
   execute?: (session: Session) => Promise<(current: Session) => object> };
-type Claim = { kind: 'cached'; body: object } | { kind: 'wait' } | { kind: 'run'; session: Session; lease: Lease; operation: Operation };
+type Claim = { kind: 'cached'; body: object } | { kind: 'review-unavailable' } | { kind: 'wait' } | { kind: 'run'; session: Session; lease: Lease; operation: Operation };
 const sessionKey = (value: string) => 'session:' + value;
-const publicTurn = ({ turnId, learner, source, reply, audioUrl }: StoredTurn): CallTurn => ({ turnId, learner, source, reply, audioUrl });
-const snapshot = (session: Session) => ({ sessionId: session.id, ...conversationSnapshot(session.state), transcript: session.history.map(publicTurn) });
+const publicTurn = ({ turnId, learner, source, reply, audioUrl, voiceStatus }: StoredTurn): CallTurn => ({ turnId, learner, source, reply, audioUrl, voiceStatus });
+const snapshot = (session: Session) => ({ sessionId: session.id, ...conversationSnapshot(session.state), textOnly: session.textOnly ?? false, transcript: session.history.map(publicTurn) });
 const turnResponse = (session: Session, index: number) => {
   const turn = session.history[index]!;
-  return { sessionId: session.id, ...conversationSnapshot(turn.stateAfter), transcript: session.history.slice(0, index + 1).map(publicTurn),
+  return { sessionId: session.id, ...conversationSnapshot(turn.stateAfter), textOnly: session.history.slice(0, index + 1).some(turn => !!turn.voiceStatus), transcript: session.history.slice(0, index + 1).map(publicTurn),
     turnId: turn.turnId, reply: turn.reply, audio: { audioUrl: turn.audioUrl } };
 };
-const fail = (code: string, status: number) => Response.json({ error: { code } }, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (code: string, status: number, ai?: ReturnType<typeof evaluate>['ai']) => Response.json({ error: { code }, ...(ai && { ai }) }, { status, headers: { 'Cache-Control': 'no-store' } });
 class CallFailure extends Error { constructor(readonly code: string, readonly status: number) { super(code); } }
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepseekCompleter, voice = speakCall,
   store: CallDataStore = new InMemoryCallDataStore(), budget: VoiceBudget | null = voiceBudgetFromEnv(false)): Hono {
   const app = new Hono();
-  const models = callModels(complete);
-  const ready = () => budget && (complete !== deepseekCompleter || aiConfigured()) && (voice !== speakCall || callVoiceConfigured());
+  const atomic = <T,>(work: () => Promise<T>) => ent.atomic(() => store.atomic(work));
+  const ready = () => complete !== deepseekCompleter || aiConfigured();
+  const voiceReady = () => budget && (voice !== speakCall || callVoiceConfigured());
   // Closing a call and requesting its already-paid review must not compete with turn generation.
   app.use('/v1/ai-call/start', ipBucketLimiter(IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC));
   app.use('/v1/ai-call/turn', ipBucketLimiter(IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC));
@@ -78,8 +83,17 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
     await ent.mutate(owner, row => ({ row: row?.windowStartedAt === charged.windowStartedAt ? refundAi(row, charged.cost) ?? undefined : undefined, result: undefined }));
   }
 
+  async function closeReview(owner: string, session: Session) {
+    if (session.reviewClosed) return;
+    await refund(owner, session.reviewCharge);
+    session.reviewClosed = true;
+    delete session.reviewCharge;
+    delete session.leases.review;
+    await save(owner, session);
+  }
+
   async function claim(owner: string, sessionId: string, prepare: (session: Session) => Operation): Promise<Claim> {
-    return store.atomic(async () => {
+    return atomic(async () => {
       const session = await get(owner, sessionId);
       const operation = prepare(session);
       if (operation.cached) return { kind: 'cached', body: operation.cached };
@@ -88,9 +102,20 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
         if (previous.identity !== operation.identity) throw new CallFailure('call_conflict', 409);
         return { kind: 'wait' };
       }
+      if (operation.key === 'review') {
+        if (session.reviewClosed || (session.reviewAttempts ?? 0) >= MAX_REVIEW_ATTEMPTS) {
+          await closeReview(owner, session);
+          return { kind: 'review-unavailable' };
+        }
+        session.reviewAttempts = (session.reviewAttempts ?? 0) + 1;
+      }
       // An interrupted upstream operation may have billed already. A retry with the same identity reuses its charge.
       if (operation.cost && !(evaluate(await ent.get(owner), Date.now()).active)) throw new CallFailure('no_plan', 402);
-      const charged = previous?.identity === operation.identity ? previous.charge : await charge(owner, operation.cost);
+      if (previous?.voiceCharge) await refund(owner, previous.voiceCharge);
+      const row = await ent.get(owner);
+      const reusable = previous?.identity === operation.identity && previous.charge?.windowStartedAt === row?.windowStartedAt &&
+        previous.charge?.cost === operation.cost && (evaluate(row, Date.now()).ai.used >= operation.cost);
+      const charged = reusable ? previous?.charge : await charge(owner, operation.cost);
       const lease: Lease = { token: randomUUID(), identity: operation.identity, until: Date.now() + LEASE_MS, charge: charged };
       session.leases[operation.key] = lease;
       await save(owner, session);
@@ -106,27 +131,36 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
       acquired = await claim(owner, sessionId, prepare);
     }
     if (acquired.kind === 'cached') return acquired.body;
+    if (acquired.kind === 'review-unavailable') throw new CallFailure('call_review_unavailable', 503);
     if (acquired.kind === 'wait') throw new CallFailure('call_busy', 409);
     const { session, lease, operation } = acquired;
     try {
       if (!operation.execute) throw Error('Missing operation');
       const finish = await operation.execute(session);
-      return await store.atomic(async () => {
+      return await atomic(async () => {
         const current = await get(owner, sessionId);
         if (current.leases[operation.key]?.token !== lease.token) throw new CallFailure('call_conflict', 409);
         const body = finish(current);
         delete current.leases[operation.key];
+        if (operation.key === 'review') delete current.reviewCharge;
         await save(owner, current);
         return body;
       });
     } catch (error) {
-      await store.atomic(async () => {
+      const reviewUnavailable = await atomic(async () => {
         const current = await store.get<Session>(owner, sessionKey(sessionId));
-        if (current?.leases[operation.key]?.token !== lease.token) return;
+        if (current?.leases[operation.key]?.token !== lease.token) return false;
+        await refund(owner, current.leases[operation.key]?.voiceCharge);
         delete current.leases[operation.key];
         await refund(owner, lease.charge);
+        if (operation.key === 'review' && (current.reviewAttempts ?? 0) >= MAX_REVIEW_ATTEMPTS) {
+          await closeReview(owner, current);
+          return true;
+        }
         await save(owner, current);
+        return false;
       });
+      if (reviewUnavailable) throw new CallFailure('call_review_unavailable', 503);
       throw error;
     }
   }
@@ -142,6 +176,7 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
     if (session.closed || session.state.ended) throw new CallFailure('call_conflict', 409);
     return { ...base, execute: async current => {
       const signal = AbortSignal.timeout(25_000);
+      const models = callModels(complete, owner);
       let nextState: ConversationState;
       let reply: string;
       if (isGuided(current.state)) {
@@ -155,20 +190,52 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
         nextState = plan.state;
         reply = await models.express(input.text, plan, current.history, signal);
       }
-      let audioUrl = current.history.find(turn => turn.reply === reply && turn.audioUrl)?.audioUrl ?? null;
-      // Reserve the provider cost before synthesis. An uncertain upstream failure may still have billed it.
-      const allowed = !audioUrl && budget && await store.atomic(async () => {
-        const saved = await get(owner, input.sessionId);
-        if (saved.closed || saved.state.ended || saved.leases.turn?.token !== current.leases.turn?.token) throw new CallFailure('call_conflict', 409);
-        return useVoiceBudget(store, budget, owner, Array.from(reply).length, true);
-      });
-      if (allowed) {
-        try { audioUrl = await voice(reply, signal); } catch { /* The text response remains available. */ }
+      let audioUrl = current.textOnly ? null : current.history.find(turn => turn.reply === reply && turn.audioUrl)?.audioUrl ?? null;
+      let voiceStatus: CallTurn['voiceStatus'] = current.textOnly ? 'text' : undefined;
+      if (!audioUrl && !current.textOnly) {
+        const chars = Array.from(reply).length;
+        const window = budget && voiceReady() ? await voiceWindow(store, budget, Date.now(), signal) : undefined;
+        const reserved = await atomic(async () => {
+          const saved = await get(owner, input.sessionId);
+          if (saved.closed || saved.state.ended || saved.leases.turn?.token !== current.leases.turn?.token) throw new CallFailure('call_conflict', 409);
+          if (!voiceReady() || !budget || !await useVoiceBudget(store, budget, owner, chars, false, Date.now(), window)) return 'unavailable' as const;
+          let charged: Charge | undefined;
+          try { charged = await charge(owner, voiceCost(chars)); }
+          catch (error) { if (error instanceof CallFailure) return 'budget' as const; throw error; }
+          if (!await useVoiceBudget(store, budget, owner, chars, true, Date.now(), window)) {
+            await refund(owner, charged);
+            return 'unavailable' as const;
+          }
+          saved.leases.turn!.voiceCharge = charged;
+          await save(owner, saved);
+          return 'reserved' as const;
+        });
+        if (reserved === 'reserved') {
+          try {
+            audioUrl = await voice(reply, signal);
+            if (!audioUrl) throw Error('Missing audio');
+            try { if (budget) await completeVoiceBudget(store, budget, window, current.leases.turn!.token, chars); } catch { /* Keep the provider reservation outstanding. */ }
+          } catch { voiceStatus = 'unavailable'; }
+        } else voiceStatus = reserved;
+      }
+      // A failed synthesis can still cost provider credits. The learner pays only for delivered audio.
+      if (voiceStatus && voiceStatus !== 'text') {
+        await atomic(async () => {
+          const saved = await get(owner, input.sessionId);
+          if (saved.leases.turn?.token !== current.leases.turn?.token) throw new CallFailure('call_conflict', 409);
+          await refund(owner, saved.leases.turn?.voiceCharge);
+          if (saved.leases.turn) delete saved.leases.turn.voiceCharge;
+          await save(owner, saved);
+        });
       }
       return saved => {
         if (saved.closed || saved.state.ended) throw new CallFailure('call_conflict', 409);
-        saved.history.push({ turnId: input.turnId, learner: input.text, source: input.source, reply, audioUrl, stateAfter: nextState });
+        if (!saved.history.length && saved.leases.turn?.charge && saved.leases.turn.charge.cost >= TURN_COST + REVIEW_COST) {
+          saved.reviewCharge = { ...saved.leases.turn.charge, cost: REVIEW_COST };
+        }
+        saved.history.push({ turnId: input.turnId, learner: input.text, source: input.source, reply, audioUrl, voiceStatus, stateAfter: nextState });
         saved.state = nextState;
+        if (voiceStatus && voiceStatus !== 'text') saved.textOnly = true;
         return turnResponse(saved, saved.history.length - 1);
       };
     } };
@@ -185,6 +252,7 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
     const claims = await bearerClaims(c);
     if (!claims) return fail('unauthorized', 401);
     const owner = claims.sub;
+    const models = callModels(complete, owner);
     const action = c.req.param('action');
     const raw: unknown = await c.req.json().catch(() => null);
     try {
@@ -194,12 +262,31 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
         if (!parsed.success) return fail('bad_request', 400);
         const extras = allowedExtras(parsed.data.scenarioId);
         if (!extras || parsed.data.extraGoals.some(id => !extras.includes(id))) return fail('bad_request', 400);
+        const { startId, scenarioId, extraGoals, textOnly } = parsed.data;
+        const identity = JSON.stringify([scenarioId, [...extraGoals].sort(), textOnly]);
+        const receiptKey = startId && 'start:' + startId;
+        const existingStart = async () => {
+          if (!receiptKey) return;
+          const receipt = await store.get<StartReceipt>(owner, receiptKey);
+          if (!receipt) return;
+          if (receipt.identity !== identity) throw new CallFailure('call_conflict', 409);
+          return get(owner, receipt.sessionId);
+        };
+        const existing = await existingStart();
+        if (existing) return c.json({ ...snapshot(existing), maxTurns: conversationTurnLimit(existing.state) });
         const plan = evaluate(await ent.get(owner), Date.now());
         if (!plan.active) return fail('no_plan', 402);
-        if (plan.ai.limit - plan.ai.used < TURN_COST + REVIEW_COST) return fail('quota_exhausted', 429);
-        if (!ready() || !budget) return fail('ai_unavailable', 503);
-        if (!await useVoiceBudget(store, budget, owner, 240, false)) return fail('call_voice_quota', 429);
-        const session = await store.atomic(async () => {
+        if (plan.ai.limit - plan.ai.used < TURN_COST + REVIEW_COST) return fail('quota_exhausted', 429, plan.ai);
+        if (!ready()) return fail('ai_unavailable', 503);
+        if (!parsed.data.textOnly) {
+          if (!voiceReady() || !budget) return fail('call_voice_quota', 429);
+          const window = await voiceWindow(store, budget);
+          if (!await useVoiceBudget(store, budget, owner, 240, false, Date.now(), window)) return fail('call_voice_quota', 429);
+        }
+        if (!parsed.data.textOnly && plan.ai.limit - plan.ai.used < TURN_COST + REVIEW_COST + 1) return fail('call_voice_budget', 429, plan.ai);
+        const session = await atomic(async () => {
+          const existing = await existingStart();
+          if (existing) return existing;
           if (!evaluate(await ent.get(owner), Date.now()).active) throw new CallFailure('no_plan', 402);
           const active = await store.get<string[]>(owner, 'active') ?? [];
           const remaining: string[] = [];
@@ -208,9 +295,10 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
             if (old && !old.state.ended) remaining.push(sessionId);
           }
           if (remaining.length >= 2) throw new CallFailure('rate_limited', 429);
-          const next: Session = { id: randomUUID(), expiresAt: Date.now() + TTL, state: initialConversation(parsed.data.scenarioId, parsed.data.extraGoals), history: [], closed: false, leases: {}, text: {} };
+          const next: Session = { id: randomUUID(), expiresAt: Date.now() + TTL, state: initialConversation(parsed.data.scenarioId, parsed.data.extraGoals), history: [], closed: false, textOnly: parsed.data.textOnly, leases: {}, text: {} };
           await save(owner, next);
           await store.put(owner, 'active', [...remaining, next.id], next.expiresAt);
+          if (receiptKey) await store.put(owner, receiptKey, { identity, sessionId: next.id } satisfies StartReceipt, next.expiresAt);
           return next;
         });
         return c.json({ ...snapshot(session), maxTurns: conversationTurnLimit(session.state) });
@@ -218,7 +306,7 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
       const parsed = sessionInput.safeParse(raw);
       if (!parsed.success) return fail('bad_request', 400);
       const { sessionId } = parsed.data;
-      if (action === 'end') return c.json(await store.atomic(async () => {
+      if (action === 'end') return c.json(await atomic(async () => {
         const session = await get(owner, sessionId);
         session.closed = true;
         session.state.ended = true;
@@ -249,8 +337,9 @@ export function aiCallRoutes(ent: EntitlementStore, complete: Completer = deepse
       } else return fail('bad_request', 400);
       return c.json({ ...body, ai: evaluate(await ent.get(owner), Date.now()).ai });
     } catch (error) {
-      if (error instanceof CallFailure) return fail(error.code, error.status);
-      return fail('ai_unavailable', 503);
+      const ai = await ent.get(owner).then(row => evaluate(row, Date.now()).ai).catch(() => undefined);
+      if (error instanceof CallFailure) return fail(error.code, error.status, ai);
+      return fail(error instanceof ProviderBudgetUnavailable ? 'ai_provider_budget' : 'ai_unavailable', 503, ai);
     }
   });
   return app;
