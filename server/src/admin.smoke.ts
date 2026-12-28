@@ -217,6 +217,28 @@ async function appWith(token: string | undefined, seed?: (a: InMemoryAuthStore, 
   check('an exhausted admin bucket does not throttle sign-in', login.status !== 429);
 }
 
+// Support bonus is idempotent and tied to an active Pro quota period.
+{
+  const owner = 'bonus-smoke-account';
+  const free = 'bonus-free-account';
+  const now = Date.now();
+  const { app, ent } = await appWith(TOKEN, async (auth, store) => {
+    await auth.createAccount(owner, 'h');
+    await auth.createAccount(free, 'h');
+    await store.put({ ...applyPayment(null, owner, now, 90), aiUsed: 10000 });
+  });
+  const bonus = (accountId: string, token = TOKEN) => app.request('/v1/admin/ai-bonus', {
+    method: 'POST', headers: H(token), body: JSON.stringify({ accountId }),
+  });
+  check('bonus requires owner token', (await bonus(owner, 'wrong')).status === 401);
+  check('bonus requires active Pro', (await bonus(free)).status === 409);
+  check('bonus rejects unknown account', (await bonus('bonus-unknown-account')).status === 404);
+  const replies = await Promise.all([bonus(owner), bonus(owner)]);
+  check('both bonus attempts succeed', replies.every(response => response.status === 200));
+  const row = (await ent.get(owner))!;
+  check('bonus adds 2000 once without resetting usage or subscription', row.aiBonus === 2000 && row.aiUsed === 10000 && row.paidUntil === now + 90 * 86400000);
+}
+
 delete process.env.ADMIN_TOKEN;
 console.log(failures ? `\nadmin: ${failures} FAILED` : '\nadmin: all checks passed');
 process.exit(failures ? 1 : 0);

@@ -13,7 +13,7 @@ import { useUiLang } from '@/features/i18n/uiLang';
 import { Link } from 'react-router-dom';
 import { adaptiveCallsEnabled, callAudioUrl, calls, CallError, localCallPilot } from './api';
 import type { CallReview, CallSnapshot, CallSource, CallTurn } from './api';
-import { callAccess, CALL_START_AI_COST } from './access';
+import { callAccess } from './access';
 import type { CallAccess } from './access';
 import type { AdaptiveCallSpec } from '@/content/schema';
 import { useCallDraft } from './useCallDraft';
@@ -37,11 +37,13 @@ type Phase = 'idle' | 'starting' | 'ready' | 'sending' | 'playing' | 'ending' | 
 function errorText(error: unknown): string {
   if (error instanceof CallError) {
     if (error.code === 'no_plan' || error.code === 'unauthorized') return 'Для звонка нужна активная подписка или пробный период.';
-    if (error.code === 'quota_exhausted') return 'Лимит ИИ-запросов исчерпан.';
+    if (error.code === 'quota_exhausted') return 'Недостаточно бюджета ИИ для следующей реплики. Завершите звонок, чтобы получить разбор.';
+    if (error.code === 'ai_provider_budget') return 'ИИ-собеседник временно недоступен. Попробуйте позже.';
     if (error.code === 'call_not_found') return 'Сессия разговора истекла. Начните новый звонок.';
     if (error.code === 'rate_limited') return 'Слишком много открытых звонков. Попробуйте чуть позже.';
     if (error.code === 'call_busy') return 'Собеседник ещё готовит ответ. Попробуйте чуть позже.';
-    if (error.code === 'call_voice_quota') return 'Лимит озвучивания звонков исчерпан.';
+    if (error.code === 'call_voice_quota') return 'Озвучивание сейчас недоступно. Можно продолжить без озвучки.';
+    if (error.code === 'call_voice_budget') return 'Бюджета хватит на текстовый разговор.';
   }
   return 'Не удалось получить ответ. Попробуйте ещё раз.';
 }
@@ -139,7 +141,6 @@ function CallAccessOffer({ access }: { access: Exclude<CallAccess, 'available'> 
   const ru = useUiLang(s => s.lang) === 'ru';
   const loading = useEntitlement(s => s.loading);
   const load = useEntitlement(s => s.load);
-  const entitlement = useEntitlement(s => s.entitlement);
   return <div className="ac-access-offer" data-access={access}>
     {access === 'plans' ? <>
       <div className="ac-access-brand"><AppIcon name="pro" />DayEnglish Pro</div>
@@ -149,30 +150,49 @@ function CallAccessOffer({ access }: { access: Exclude<CallAccess, 'available'> 
     </> : access === 'quota' ? <>
       <h4>{ru ? 'Лимит AI на этот период исчерпан' : 'AI budget for this period is spent'}</h4>
       <p id="ac-access-note"><AiUpsellLink task={{ source: 'lesson' }} /></p>
+      <Link className="ac-link" to="/settings/account">{ru ? 'Посмотреть бюджет' : 'View budget'}</Link>
+      <button className="ac-secondary" type="button" disabled={loading} onClick={() => void load()}>{ru ? 'Обновить бюджет' : 'Refresh budget'}</button>
     </> : <>
-      <h4>{access === 'unknown' ? ru ? 'Проверка доступа к звонку' : 'Checking call access' : ru ? 'Недостаточно AI-запросов для звонка' : 'Not enough AI requests for a call'}</h4>
+      <h4>{access === 'unknown' ? ru ? 'Проверка доступа к звонку' : 'Checking call access' : ru ? 'Недостаточно бюджета ИИ для звонка' : 'Not enough AI budget for a call'}</h4>
       <p id="ac-access-note" role="status">{access === 'unknown'
         ? loading ? ru ? 'Проверяем подписку…' : 'Checking your subscription…' : ru ? 'Не удалось проверить подписку. Обновите данные аккаунта.' : 'Could not check your subscription. Refresh your account details.'
-        : ru ? `Для начала звонка нужно ${CALL_START_AI_COST} AI-запросов. Осталось ${Math.max(0, (entitlement?.ai.limit ?? 0) - (entitlement?.ai.used ?? 0))}.` : `A call needs ${CALL_START_AI_COST} AI requests to start. ${Math.max(0, (entitlement?.ai.limit ?? 0) - (entitlement?.ai.used ?? 0))} left.`}</p>
+        : ru ? 'Посмотрите остаток бюджета в настройках аккаунта.' : 'Check your remaining AI budget in account settings.'}</p>
       <button className="ac-secondary" type="button" disabled={loading} onClick={() => void load()}>{ru ? 'Проверить подписку' : 'Check subscription'}</button>
     </>}
   </div>;
 }
 
+type PendingCallStart = { id: string; identity: string; expiresAt: number; textOnly: boolean; extras: string[] };
+
+function readPendingStart(key: string, spec: AdaptiveCallSpec): PendingCallStart | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? 'null') as PendingCallStart | null;
+    if (!value || !/^[0-9a-f-]{36}$/i.test(value.id) || !Number.isFinite(value.expiresAt) || value.expiresAt <= Date.now() ||
+        typeof value.textOnly !== 'boolean' || !Array.isArray(value.extras) || value.extras.length > 2 ||
+        value.extras.some(id => !spec.extraGoals.some(goal => goal.id === id))) return null;
+    if (value.identity !== JSON.stringify([spec.id, [...value.extras].sort(), value.textOnly])) return null;
+    return value;
+  } catch { return null; }
+}
+
 function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallSpec }) {
   const available = access === 'available';
   const mediaUrl = usePackMediaUrl();
-  const [extras, setExtras] = useState<string[]>([]);
+  const startStorageKey = 'dayenglish-call-start:' + (useAccount.getState().accountId ?? 'pilot') + ':' + spec.id;
+  const [initialStart] = useState(() => readPendingStart(startStorageKey, spec));
+  const [extras, setExtras] = useState<string[]>(initialStart?.extras ?? []);
   const [phase, setPhase] = useState<Phase>('idle');
   const [call, setCall] = useState<CallSnapshot | null>(null);
   const [error, setError] = useState('');
+  const [offerText, setOfferText] = useState(initialStart?.textOnly ?? false);
+  const [budgetBlocked, setBudgetBlocked] = useState(false);
   const [captions, setCaptions] = useState(false);
   const [captionOpen, setCaptionOpen] = useState(false);
   const [hint, setHint] = useState(false);
   const [rate, setRate] = useState(1);
   const [translations, setTranslations] = useState<Record<string, Translation>>({});
   const [review, setReview] = useState<CallReview | null>(null);
-  const [reviewState, setReviewState] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle');
+  const [reviewState, setReviewState] = useState<'idle' | 'loading' | 'error' | 'unavailable' | 'ready'>('idle');
   const draft = useCallDraft();
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -180,6 +200,7 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
   const controller = useRef<AbortController | null>(null);
   const sessionId = useRef<string | null>(null);
   const retry = useRef<{ id: string; text: string; source: CallSource } | null>(null);
+  const startRetry = useRef<PendingCallStart | null>(initialStart);
   const sessionRequest = useRef(false);
   const translationRequests = useRef(new Set<string>());
   const latest = call?.transcript.at(-1);
@@ -209,19 +230,28 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
     resumeExclusive(element, rate);
   }
 
-  async function start() {
+  async function start(textOnly = false) {
     if (sessionRequest.current || !available) return;
     sessionRequest.current = true; controller.current?.abort();
     const op = new AbortController(); controller.current = op;
-    stopAudio(); draft.clear(); setCall(null); setPhase('starting'); setError(''); setCaptions(false); setCaptionOpen(false); setHint(false);
+    stopAudio(); draft.clear(); setCall(null); setPhase('starting'); setError(''); setOfferText(false); setBudgetBlocked(false); setCaptions(false); setCaptionOpen(false); setHint(false);
     setTranslations({}); translationRequests.current.clear(); setReview(null); setReviewState('idle'); retry.current = null;
     try {
-      const next = await calls.start(spec.id, extras, op.signal);
+      const identity = JSON.stringify([spec.id, [...extras].sort(), textOnly]);
+      let pending = startRetry.current;
+      if (!pending || pending.identity !== identity || pending.expiresAt <= Date.now() || typeof pending.id !== 'string') {
+        pending = { id: crypto.randomUUID(), identity, expiresAt: Date.now() + 45 * 60_000, textOnly, extras: [...extras] };
+      }
+      startRetry.current = pending;
+      try { sessionStorage.setItem(startStorageKey, JSON.stringify(pending)); } catch { /* Memory retry remains available. */ }
+      const next = await calls.start(spec.id, extras, op.signal, textOnly, pending.id);
       if (op.signal.aborted) return;
       if ((next.scenarioId ?? 'ben-interview') !== spec.id) throw new CallError('ai_unavailable');
-      sessionId.current = next.sessionId; setCall(next); setPhase('ready');
+      startRetry.current = null;
+      try { sessionStorage.removeItem(startStorageKey); } catch { /* No persisted retry to remove. */ }
+      sessionId.current = next.ended ? null : next.sessionId; setCall(next); setPhase(next.ended ? 'result' : 'ready');
       draftRef.current?.focus({ preventScroll: true });
-    } catch (reason) { if (!op.signal.aborted) { setError(errorText(reason)); setPhase('idle'); } }
+    } catch (reason) { if (!op.signal.aborted) { setError(reason instanceof CallError && reason.code === 'quota_exhausted' ? 'Недостаточно бюджета ИИ для звонка. Проверьте остаток в настройках аккаунта.' : errorText(reason)); setOfferText(textOnly || reason instanceof CallError && ['call_voice_quota', 'call_voice_budget'].includes(reason.code)); setPhase('idle'); } }
     finally { if (!op.signal.aborted) sessionRequest.current = false; }
   }
 
@@ -243,9 +273,10 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
         setPhase('playing'); play(reply.audioUrl, () => setPhase(next.ended ? 'result' : 'ready'));
       } else {
         setCaptions(true); setPhase(next.ended ? 'result' : 'ready');
-        if (!reply?.audioUrl) setError('Голос собеседника сейчас недоступен. Ответ показан в субтитрах.');
+        if (reply?.voiceStatus === 'budget') setError('Бюджета хватило на текстовый ответ. Продолжайте без озвучки.');
+        else if (!reply?.audioUrl && reply?.voiceStatus !== 'text') setError('Озвучивание сейчас недоступно. Можно продолжить разговор в текстовом режиме.');
       }
-    } catch (reason) { if (!op.signal.aborted) { setError(errorText(reason)); setPhase('ready'); } }
+    } catch (reason) { if (!op.signal.aborted) { setError(errorText(reason)); setBudgetBlocked(reason instanceof CallError && ['quota_exhausted', 'no_plan'].includes(reason.code)); setPhase('ready'); } }
     finally { if (!op.signal.aborted) sessionRequest.current = false; }
   }
 
@@ -275,13 +306,13 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
     const op = controller.current;
     setReviewState('loading');
     try { const result = await calls.review(call.sessionId, op.signal); if (!op.signal.aborted) { setReview(result.review); setReviewState('ready'); } }
-    catch { if (!op.signal.aborted) setReviewState('error'); }
+    catch (reason) { if (!op.signal.aborted) setReviewState(reason instanceof CallError && reason.code === 'call_review_unavailable' ? 'unavailable' : 'error'); }
   }, [call]);
   useEffect(() => { if (phase === 'result' && reviewState === 'idle') void requestReview(); }, [phase, reviewState, requestReview]);
   useEffect(() => { if (phase === 'playing' && !playing) setPhase(call?.ended ? 'result' : 'ready'); }, [phase, playing, call?.ended]);
 
   const live = call && phase !== 'result';
-  const ready = phase === 'ready';
+  const ready = phase === 'ready' && !budgetBlocked;
   const shownGoals = call?.goalsText ?? spec.goals;
   const completed = call?.goals.filter(Boolean).length ?? 0;
   const locked = call === null && !available;
@@ -296,19 +327,20 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
     <div className="ac-phone" data-locked={locked || undefined}>
       <div className="ac-status" role="status">{locked ? 'Звонок недоступен' : phase === 'result' ? 'Звонок завершён' : phase === 'starting' ? 'Подключаемся…' : phase === 'sending' ? `${spec.peerRu} отвечает…` : live ? 'На связи' : 'Готов к звонку'}</div>
       <div className="ac-person"><PixelImage src={mediaUrl(spec.portrait.src)} alt="" className="ac-avatar" /><h4>{spec.peer}</h4><p>{spec.peerRole?.ru ?? spec.peerRole?.en ?? 'Ваш друг'} · English</p>{live && <small>Цели: {completed} из {shownGoals.length}</small>}</div>
-      {!call && <button className="ac-primary" type="button" disabled={!available || phase === 'starting'} aria-describedby={locked ? 'ac-access-note' : undefined} onClick={() => void start()}>Позвонить {spec.peerRuDative}</button>}
+      {!call && <button className="ac-primary" type="button" disabled={!available || phase === 'starting'} aria-describedby={locked ? 'ac-access-note' : undefined} onClick={() => void start(offerText)}>{offerText ? 'Начать без озвучки' : 'Позвонить ' + spec.peerRuDative}</button>}
       {live && <>
+        {call.textOnly && <p role="status" className="ac-muted">Текстовый режим</p>}
         <div className="ac-reply"><small>{spec.peerRu} на линии</small>
-          {latest ? <><p lang={captions ? 'en' : 'ru'}>{captions ? latest.reply : 'Прослушайте ответ собеседника'}</p><div className="ac-controls"><button type="button" className="ac-link" onClick={() => { setCaptions(!captions); if (captions) setCaptionOpen(false); }}>{captions ? 'Скрыть субтитры' : 'Субтитры'}</button>{latest.audioUrl && <button type="button" className="ac-link" disabled={playing || draft.recording || phase === 'sending'} onClick={() => play(latest.audioUrl!)}>▶ Повторить</button>}<button type="button" className="ac-link" onClick={() => { const next = rate === 1 ? 0.75 : 1; setRate(next); if (audio.current) audio.current.playbackRate = next; }}>{rate}×</button></div>
+          {latest ? <><p lang={captions || !latest.audioUrl ? 'en' : 'ru'}>{captions || !latest.audioUrl ? latest.reply : 'Прослушайте ответ собеседника'}</p><div className="ac-controls">{latest.audioUrl && <button type="button" className="ac-link" onClick={() => { setCaptions(!captions); if (captions) setCaptionOpen(false); }}>{captions ? 'Скрыть субтитры' : 'Субтитры'}</button>}{latest.audioUrl && <button type="button" className="ac-link" disabled={playing || draft.recording || phase === 'sending'} onClick={() => play(latest.audioUrl!)}>▶ Повторить</button>}{latest.audioUrl && <button type="button" className="ac-link" onClick={() => { const next = rate === 1 ? 0.75 : 1; setRate(next); if (audio.current) audio.current.playbackRate = next; }}>{rate}×</button>}</div>
             <TranslationPanel key={latest.turnId} turnId={latest.turnId} speaker="ben" translations={translations} translate={translate} caption={{ open: captionOpen, setOpen: open => { setCaptionOpen(open); if (open) setCaptions(true); } }} />
           </> : <p>Скажите первую реплику на английском.</p>}
         </div>
         <label htmlFor="ac-draft">Ваша реплика</label>
         <div className="ac-draft"><textarea id="ac-draft" ref={draftRef} rows={2} maxLength={320} disabled={!ready || draft.recording || playing} value={draft.text} placeholder="Скажите или напишите по-английски…" onChange={e => draft.edit(e.target.value)} />
           <button className="ac-clear" type="button" aria-label="Очистить реплику" title="Сказать заново" disabled={!ready || !draft.text || playing} onClick={() => { draft.clear(); retry.current = null; requestAnimationFrame(() => draftRef.current?.focus()); }}>×</button></div>
-        <p role="status" className="ac-muted">{draft.notice || (draft.text ? 'Проверьте реплику, продолжите запись или отправьте её.' : 'Нажмите «Говорить» или введите текст.')}</p>
+        <p role="status" className="ac-muted">{budgetBlocked ? 'Черновик реплики сохранён. Можно завершить звонок.' : draft.notice || (draft.text ? 'Проверьте реплику, продолжите запись или отправьте её.' : 'Нажмите «Говорить» или введите текст.')}</p>
         <div className="ac-controls ac-actions"><button type="button" className="ac-secondary" disabled={!ready || playing} onClick={draft.recording ? draft.stop : draft.start}>{draft.recording ? 'Закончить реплику' : '🎙 Говорить'}</button><button type="button" className="ac-primary" disabled={!ready || draft.recording || playing || !draft.text.trim()} onClick={() => void submit()}>Отправить</button></div>
-        <div className="ac-controls ac-actions"><button className="ac-link" type="button" onClick={() => setHint(value => !value)}>{hint ? 'Скрыть подсказку' : 'Нужна подсказка'}</button><button type="button" className="ac-end" disabled={phase === 'sending' || phase === 'ending'} onClick={() => void finish()}>Завершить звонок</button></div>
+        <div className="ac-controls ac-actions"><button className="ac-link" type="button" onClick={() => setHint(value => !value)}>{hint ? 'Скрыть подсказку' : 'Нужна подсказка'}</button><button type="button" className={budgetBlocked ? 'ac-primary' : 'ac-end'} disabled={phase === 'sending' || phase === 'ending'} onClick={() => void finish()}>{budgetBlocked ? 'Завершить и посмотреть разбор' : 'Завершить звонок'}</button></div>
         {hint && <p className="ac-muted">{call.goalHints[call.goals.findIndex(goal => !goal)] ?? 'Попрощайтесь с собеседником.'}</p>}
       </>}
       {call && phase === 'result' && <>
@@ -316,7 +348,7 @@ function CallSession({ access, spec }: { access: CallAccess; spec: AdaptiveCallS
         {call.outcome ? <p className="ac-agreement">{call.outcome}</p> : call.agreement && <p className="ac-agreement">{call.agreement.time} · {call.agreement.caller === 'learner' ? `Вы позвоните ${spec.peerRuDative}` : call.agreement.caller === 'ben' ? `${spec.peerRu} позвонит вам` : 'Уточните, кто позвонит'}</p>}
         <p>Основные цели: {call.goals.slice(0, call.mainGoalCount).filter(Boolean).length} из {call.mainGoalCount}.</p>
         {call.extraGoals.length > 0 && <p>Дополнительные задачи: {call.goals.slice(call.mainGoalCount).filter(Boolean).length} из {call.extraGoals.length}.</p>}
-        {call.transcript.length > 0 && <><h4>Разбор диалога</h4><div aria-live="polite">{reviewState === 'loading' || reviewState === 'idle' ? <p>Анализируем разговор…</p> : reviewState === 'error' ? <><p>Не удалось получить разбор.</p><button className="ac-link" onClick={() => void requestReview()}>Повторить разбор</button></> : review && <Review review={review} />}</div>
+        {call.transcript.length > 0 && <><h4>Разбор диалога</h4><div aria-live="polite">{reviewState === 'loading' || reviewState === 'idle' ? <p>Анализируем разговор…</p> : reviewState === 'error' ? <><p>Не удалось получить разбор.</p><button className="ac-link" onClick={() => void requestReview()}>Повторить разбор</button></> : reviewState === 'unavailable' ? <p>Не удалось получить разбор после нескольких попыток. Расшифровка разговора доступна ниже.</p> : review && <Review review={review} />}</div>
           <Transcript transcript={call.transcript} translations={translations} translate={translate} play={play} playing={playing} peer={spec.peer} /></>}
         <button className="ac-primary" type="button" onClick={() => { stopAudio(); controller.current?.abort(); sessionId.current = null; setCall(null); setPhase('idle'); setError(''); }}>Позвонить снова</button>
       </>}

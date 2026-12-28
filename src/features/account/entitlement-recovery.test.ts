@@ -267,3 +267,22 @@ test('metadata from before a trial claim cannot overwrite the granted plan', asy
   await loading;
   expect(useEntitlement.getState().entitlement).toEqual(TRIAL);
 });
+
+test('quota revisions allow refunds and a bonus without accepting an older snapshot', () => {
+  useEntitlement.setState({ entitlement: { ...PRO, ai: { ...PRO.ai, used: 9998, revision: 5 } } });
+  useEntitlement.getState().applyUsage({ ...PRO.ai, used: 9992, revision: 6 });
+  expect(useEntitlement.getState().entitlement?.ai.used).toBe(9992);
+  useEntitlement.getState().applyUsage({ ...PRO.ai, used: 9998, revision: 5 });
+  expect(useEntitlement.getState().entitlement?.ai.used).toBe(9992);
+  useEntitlement.getState().applyUsage({ ...PRO.ai, used: 9992, limit: 12000, revision: 7 });
+  expect(useEntitlement.getState().entitlement?.ai.limit).toBe(12000);
+});
+
+test('a successful usage response after a cross-device plan change refreshes the entire plan', async () => {
+  useEntitlement.setState({ entitlement: { ...TRIAL, ai: { ...TRIAL.ai, revision: 1 } } });
+  const paid = { ...PRO, ai: { ...PRO.ai, revision: 2 } };
+  vi.mocked(api.getEntitlement).mockResolvedValue(paid);
+  useEntitlement.getState().applyUsage(paid.ai);
+  await vi.waitFor(() => expect(useEntitlement.getState().entitlement).toEqual(paid));
+  expect(api.getEntitlement).toHaveBeenCalledOnce();
+});

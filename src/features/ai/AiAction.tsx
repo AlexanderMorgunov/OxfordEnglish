@@ -19,7 +19,8 @@ type Props = {
 /** One readable sentence per failure the AI path can actually produce. */
 function aiErrorText(e: unknown, ru: boolean): string {
   const code = e instanceof ApiFailure ? e.code : '';
-  if (code === 'quota_exhausted') return ru ? 'Запросы ИИ на этот период израсходованы.' : 'The AI budget for this period is spent.';
+  if (code === 'quota_exhausted') return ru ? 'Бюджет ИИ на этот период исчерпан.' : 'The AI budget for this period is spent.';
+  if (code === 'ai_provider_budget') return ru ? 'ИИ временно недоступен. Попробуйте позже.' : 'AI is temporarily unavailable. Try again later.';
   if (code === 'no_plan') return ru ? 'Для этого нужна подписка или свой ключ ИИ.' : 'This needs a subscription or your own AI key.';
   if (code === 'network') return ru ? 'Нет связи с сервером — попробуйте позже.' : 'No connection to the server — try again later.';
   if (code === 'rate_limited') return ru ? 'Слишком часто. Подождите немного.' : 'Too many requests. Wait a moment.';

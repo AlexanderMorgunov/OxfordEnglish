@@ -39,10 +39,10 @@ export function AiUpsellLink({ className = '', children, task }: { className?: s
         <span>
           {resets
             ? ru
-              ? `ИИ-запросы израсходованы, обновятся ${resets}`
+              ? `Бюджет ИИ исчерпан, обновится ${resets}`
               : `AI budget spent, resets on ${resets}`
             : ru
-              ? 'ИИ-запросы израсходованы'
+              ? 'Бюджет ИИ исчерпан'
               : 'AI budget spent'}
         </span>
         <button type="button" onClick={e => open(context, pathname, e.currentTarget)} className={cls}>
@@ -57,7 +57,7 @@ export function AiUpsellLink({ className = '', children, task }: { className?: s
   if (target === 'quota-until-renewal') {
     return (
       <span className="inline-flex flex-wrap items-baseline gap-x-2 font-mono text-2xs text-muted">
-        <span>{ru ? 'ИИ-запросы израсходованы до продления' : 'AI budget spent until you extend'}</span>
+        <span>{ru ? 'Бюджет ИИ исчерпан до продления' : 'AI budget spent until you extend'}</span>
         <button type="button" onClick={e => open(context, pathname, e.currentTarget)} className={cls}>
           {ru ? 'Продлить →' : 'Extend →'}
         </button>
@@ -68,7 +68,7 @@ export function AiUpsellLink({ className = '', children, task }: { className?: s
   if (target === 'quota-final') {
     return (
       <span className="inline-flex flex-wrap items-baseline gap-x-2 font-mono text-2xs text-muted">
-        <span>{ru ? 'Запросы пробного периода израсходованы' : 'The trial budget is spent'}</span>
+        <span>{ru ? 'Бюджет пробного периода исчерпан' : 'The trial budget is spent'}</span>
         <button type="button" onClick={e => open(context, pathname, e.currentTarget)} className={cls}>
           {ru ? 'Что дальше →' : 'What now →'}
         </button>

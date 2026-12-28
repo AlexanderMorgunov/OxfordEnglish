@@ -11,7 +11,7 @@
  */
 import { Hono } from 'hono';
 import type { AuthStore } from '../store.js';
-import { applyPayment, evaluate, type EntitlementStore } from '../entitlements.js';
+import { applyPayment, evaluate, grantAiBonus, PRO_AI_BONUS, type EntitlementStore } from '../entitlements.js';
 import { computeStats } from '../adminStats.js';
 import { constantTimeEqual } from '../secrets.js';
 import { ErrorCode, IP_BUCKET_CAPACITY, IP_BUCKET_REFILL_PER_SEC } from '../contract.js';
@@ -115,6 +115,21 @@ export function adminRoutes(app: Hono, token: string, auth: AuthStore, ent: Enti
     }
   });
 
+  app.post('/v1/admin/ai-bonus', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const id = TesterIdSchema.safeParse(body?.accountId);
+    if (!id.success) return err(ErrorCode.BadRequest, 400);
+    if (!await auth.getAccount(id.data)) return err(ErrorCode.NoSuchAccount, 404);
+    const now = Date.now();
+    const row = await ent.mutate(id.data, current => {
+      const next = grantAiBonus(current, now);
+      return { row: next ?? undefined, result: next };
+    });
+    if (!row) return c.json({ error: 'active_pro_required' }, 409);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ accountId: id.data, entitlement: evaluate(row, now) });
+  });
+
   app.post('/v1/admin/grant', async (c) => {
     const body = (await c.req.json().catch(() => null)) as { accountId?: unknown; days?: unknown } | null;
     const id = typeof body?.accountId === 'string' ? body.accountId.trim() : '';
@@ -187,6 +202,13 @@ export function adminPage(): string {
   <p class="muted">Whatever database this server is pointed at. Accounts that exist now, not ever registered.</p>
 </fieldset>
 
+<fieldset><legend>AI budget support bonus</legend>
+  <label>Account ID <input id="bonus-id" size="26" autocomplete="off"></label>
+  <button id="bonus-btn">Grant +${PRO_AI_BONUS} credits</button>
+  <p class="muted">Active Pro only. One bonus per current 30-day budget period.</p>
+  <div id="bonus-out" role="status"></div>
+</fieldset>
+
 <fieldset><legend>grant pro</legend>
   <input id="gid" size="26" placeholder="account id" autocomplete="off">
   <input id="gdays" type="number" value="30" min="1" max="${MAX_GRANT_DAYS}" style="width:6em">
@@ -246,6 +268,18 @@ ${featureForm}
     if (tok()) loadFeatures();
     stats();
     loadSale();
+  };
+  $('bonus-btn').onclick = async () => {
+    const id = $('bonus-id').value.trim();
+    if (!id || !confirm('Grant ${PRO_AI_BONUS} extra credits for the current Pro period to ' + id + '?')) return;
+    $('bonus-btn').disabled = true;
+    try {
+      const r = await api('/v1/admin/ai-bonus', { method: 'POST', body: JSON.stringify({ accountId: id }) });
+      const data = await r.json();
+      $('bonus-out').textContent = r.ok ? 'Budget: ' + data.entitlement.ai.used + ' / ' + data.entitlement.ai.limit : 'Error: ' + data.error;
+    } catch {
+      $('bonus-out').textContent = 'Could not verify the result. Retrying in the same period is safe.';
+    } finally { $('bonus-btn').disabled = false; }
   };
   $('grant').onclick = async () => {
     const body = JSON.stringify({ accountId: $('gid').value.trim(), days: Number($('gdays').value) });

@@ -46,7 +46,8 @@ export class ApiFailure extends Error {
   constructor(
     public code: string,
     public status: number,
-    message?: string
+    message?: string,
+    public ai?: Entitlement['ai']
   ) {
     super(message ?? code);
     this.name = 'ApiFailure';
@@ -67,10 +68,12 @@ async function request<T>(path: string, init: RequestInit, parse: (j: unknown) =
   const json: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const parsed = ApiErrorSchema.safeParse(json);
+    const usage = EntitlementSchema.shape.ai.safeParse(json && typeof json === 'object' && 'ai' in json ? json.ai : undefined);
     throw new ApiFailure(
       parsed.success ? parsed.data.error.code : 'bad_request',
       res.status,
-      parsed.success ? parsed.data.error.message : undefined
+      parsed.success ? parsed.data.error.message : undefined,
+      usage.success ? usage.data : undefined
     );
   }
   return parse(json);

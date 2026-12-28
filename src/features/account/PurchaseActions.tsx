@@ -12,7 +12,7 @@ import { campaignDeadline, planLabel } from './planCopy';
 import { AccessFlow } from './AccessFlow';
 import { AppIcon } from '@/shared/ui/AppIcon';
 
-export function PurchaseActions({ initialPlan = 'pro_year', catalogSource, onRecoveryDraftChange, beforeCheckout, onCancelAccess }: { initialPlan?: string; catalogSource?: ReturnType<typeof useBillingCatalog>; onRecoveryDraftChange?: (unsaved: boolean) => void; beforeCheckout?: () => boolean; onCancelAccess?: () => void }) {
+export function PurchaseActions({ accountSummary = false, initialPlan = 'pro_year', catalogSource, onRecoveryDraftChange, beforeCheckout, onCancelAccess }: { accountSummary?: boolean; initialPlan?: string; catalogSource?: ReturnType<typeof useBillingCatalog>; onRecoveryDraftChange?: (unsaved: boolean) => void; beforeCheckout?: () => boolean; onCancelAccess?: () => void }) {
   const ru = useUiLang(s => s.lang) === 'ru';
   const session = useAccount(s => s.sessionRevision);
   const status = useAccount(s => s.status);
@@ -78,6 +78,13 @@ export function PurchaseActions({ initialPlan = 'pro_year', catalogSource, onRec
     }
   };
   if (auth) return <div className="space-y-3"><AccessFlow signupIntent="account" onRecoveryDraftChange={onRecoveryDraftChange} onContinue={() => { setAuth(false); retry(); }} onCancel={onCancelAccess ?? (() => setAuth(false))} /><p className="text-sm text-muted">{ru ? 'После входа вы вернётесь к выбранному сроку. Оплата — отдельным шагом.' : 'After signing in, return to your selected period. Payment is a separate step.'}</p></div>;
+  if (accountSummary && !pending && !journalBlocked) return <div className="space-y-2">
+    <div className="flex flex-wrap gap-2">
+      <Link to="/pro#pro-purchase" className="inline-flex min-h-12 items-center justify-center rounded-sm border border-line px-4 py-2 text-sm font-semibold text-content hover:border-teal-dim">{state === 'pro' ? ru ? 'Продлить подписку' : 'Extend subscription' : ru ? 'Посмотреть Pro' : 'View Pro'}</Link>
+      {status === 'authenticated' && <Button variant="ghost" disabled={busy} onClick={() => void run('check')}>{ru ? 'Я уже оплатил(а)' : 'I already paid'}</Button>}
+    </div>
+    {note && <p role="status" className="text-sm text-muted">{note}</p>}
+  </div>;
   return <div className="pro-purchase space-y-4">
     {catalog.state === 'loading' && <p role="status">{ru ? 'Проверяем актуальную цену…' : 'Checking prices…'}</p>}
     {catalog.state === 'error' && <div role="status"><p>{ru ? 'Не удалось загрузить цены. Покупка пока недоступна.' : 'Could not load prices. Checkout is unavailable.'}</p><Button variant="ghost" onClick={retry}>{ru ? 'Повторить загрузку цены' : 'Retry price'}</Button></div>}

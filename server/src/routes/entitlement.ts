@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { ErrorCode, TrialClaimRequestSchema, RedeemRequestSchema } from '../contract.js';
 import { bearerClaims } from '../tokens.js';
-import { evaluate, grantTrial, installHash, indexKeyConfigured, type EntitlementStore } from '../entitlements.js';
+import { evaluate, installHash, indexKeyConfigured, type EntitlementStore } from '../entitlements.js';
 
 const err = (code: string, status: 400 | 401 | 409 | 503) => Response.json({ error: { code } }, { status });
 
@@ -25,22 +25,9 @@ export function entitlementRoutes(store: EntitlementStore): Hono {
     // Minting a trial without the key would write an install marker bound to nobody.
     if (!indexKeyConfigured()) return err(ErrorCode.BillingUnavailable, 503);
     const now = Date.now();
-    const row = await store.get(claims.sub);
-    // This account already holds the trial, so the answer it is asking for is simply its own state.
-    // Returning an error here left a client whose first response was lost stuck on "free" until the next
-    // boot, with a retry that could only ever make it look worse.
-    if (row?.trialStartedAt != null) return c.json(evaluate(row, now));
-    const hash = installHash(body.data.installId);
-    // Stays an error, and the check above is what makes that safe: an account retrying its OWN claim
-    // always has `trialStartedAt` and never reaches here, so this can only be a DIFFERENT account on an
-    // install that already drew a trial. Answering with state would be a silent no — the caller is still
-    // on `free`, the offer stays on screen, and nothing ever explains why the button does nothing.
-    if (await store.trialClaimed(hash)) return err(ErrorCode.TrialAlreadyClaimed, 409);
-
-    const next = grantTrial(row, claims.sub, now);
-    await store.put(next);
-    await store.markTrialClaimed(hash);
-    return c.json(evaluate(next, now));
+    const result = await store.claimTrial(claims.sub, installHash(body.data.installId), now);
+    if (result.status === 'already_claimed') return err(ErrorCode.TrialAlreadyClaimed, 409);
+    return c.json(evaluate(result.row, now));
   });
 
   app.post('/v1/entitlement/redeem', async (c) => {

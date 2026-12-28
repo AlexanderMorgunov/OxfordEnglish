@@ -11,7 +11,7 @@ import { aiCallRoutes } from './routes/aiCall.js';
 import { InMemoryCallDataStore } from './ai-call/store.js';
 import { YdbCallDataStore } from './stores/ydbCallData.js';
 import { voiceBudgetFromEnv } from './ai-call/voiceBudget.js';
-import { callVoiceConfigured, speakCall } from './ai-call/voice.js';
+import { speakCall } from './ai-call/voice.js';
 import { totpRoutes } from './routes/totp.js';
 import { adminRoutes, adminPage, ADMIN_TOKEN_MIN } from './routes/admin.js';
 import { InMemoryAuthStore, type AuthStore } from './store.js';
@@ -29,7 +29,8 @@ import { YdbEntitlementStore } from './stores/ydbEntitlement.js';
 import { YdbAiCacheStore } from './stores/ydbAiCache.js';
 import { YdbTotpStore } from './stores/ydbTotp.js';
 import { YdbRecoveryNameStore } from './stores/ydbRecoveryName.js';
-import { aiConfigured, type Completer } from './aiProvider.js';
+import { aiConfigured, AI_MODEL, createDeepseekCompleter, type Completer } from './aiProvider.js';
+import { ProviderSpendBudget, spendLimitsFromEnv } from './aiSpendBudget.js';
 import { jwks, bindAccessValidator } from './tokens.js';
 import { ErrorCode } from './contract.js';
 import { InMemoryAccessStore, type AccessStore, type CheckpointStore } from './accessStore.js';
@@ -82,6 +83,7 @@ export function createApp(
   const gamesStore = games ?? (real ? new YdbGameStore() : new InMemoryGameStore());
   const featureStore = features ?? (real ? new YdbFeatureSettingsStore() : new InMemoryFeatureSettingsStore());
   const callStore = real ? new YdbCallDataStore() : new InMemoryCallDataStore();
+  const managedCompleter = completer ?? createDeepseekCompleter(new ProviderSpendBudget(callStore, spendLimitsFromEnv(AI_MODEL)));
   const gameRegistry = gamesEnabled ? gameCatalog() : [];
   const privateBucket = process.env.TELEPHONING_S3_BUCKET;
   const voiceBudget = voiceBudgetFromEnv(real);
@@ -91,7 +93,7 @@ export function createApp(
     get telephoningReady() {
       return process.env.TELEPHONING_ENABLED === 'true' && Boolean(privateBucket) &&
         privateBucket !== process.env.S3_BUCKET && privateBucket !== process.env.GAMES_S3_BUCKET &&
-        aiCallEnabled && aiConfigured() && callVoiceConfigured() && voiceBudget !== null &&
+        aiCallEnabled && aiConfigured() &&
         (privateCourseCatalogReady || (!real && process.env.NODE_ENV !== 'production'));
     },
     store: featureStore,
@@ -175,7 +177,7 @@ export function createApp(
   if (gamesEnabled) app.route('/', gameRoutes(gamesStore, entStore, gameRegistry, rollout));
   app.route('/', entitlementRoutes(entStore));
   app.route('/', billingRoutes(entStore, catalogStore));
-  app.route('/', aiRoutes(entStore, aiCacheStore, completer));
+  app.route('/', aiRoutes(entStore, aiCacheStore, managedCompleter));
   if (aiCallEnabled) {
     app.use('/v1/ai-call/*', async (c, next) => {
       if (!real && process.env.NODE_ENV !== 'production' && process.env.TELEPHONING_LOCAL_PREVIEW === 'true') return next();
@@ -184,7 +186,7 @@ export function createApp(
       if (!decision.allowed) return c.json({ error: { code: 'feature_unavailable' } }, 403);
       await next();
     });
-    app.route('/', aiCallRoutes(entStore, completer, speakCall, callStore, voiceBudget));
+    app.route('/', aiCallRoutes(entStore, managedCompleter, speakCall, callStore, voiceBudget));
   }
   app.route('/', totpRoutes(authStore, totpStore, nameStore, accessSecurity));
 

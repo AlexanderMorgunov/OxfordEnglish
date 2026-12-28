@@ -70,6 +70,13 @@ for (const path of ['../bundle.json', 'media/../../books/private.mp3', 'media/au
 }
 // Rollout and paid entitlement are independent, including a paid account outside the tester list.
 assert.equal((await request('/ai-call/start', ownerToken, { scenarioId: 'leo-train' })).status, 402);
+await entitlements.put(applyPayment(null, owner, Date.now(), 30));
+delete process.env.ELEVENLABS_API_KEY;
+const noVoice = await request('/features', ownerToken);
+assert.equal((await noVoice.json() as { features: Record<string, { allowed: boolean }> }).features[TELEPHONING_FEATURE]?.allowed, true);
+assert.equal((await request('/ai-call/start', ownerToken, { scenarioId: 'leo-train' })).status, 429);
+assert.equal((await request('/ai-call/start', ownerToken, { scenarioId: 'leo-train', textOnly: true })).status, 200);
+process.env.ELEVENLABS_API_KEY = 'fixture-voice-key';
 assert.equal((await edit(1, 'off', [owner])).status, 200);
 await denied(ownerToken);
 for (const action of ['turn', 'translate', 'analyze', 'end']) assert.equal((await request('/ai-call/' + action, ownerToken, { sessionId: crypto.randomUUID() })).status, 403);
