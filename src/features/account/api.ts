@@ -86,12 +86,12 @@ export function login(body: AuthRequest): Promise<Session> {
   return withDeadline(15_000, undefined, signal => request(Routes.login, { method: 'POST', body: JSON.stringify(body), signal }, asSession));
 }
 
-export async function refresh(refreshToken: string): Promise<Session> {
+export async function refresh(refreshToken: string, rotationId?: string): Promise<Session> {
   try {
     // This deadline belongs to the shared refresh, never to an individual AI caller.
     return await withDeadline(30_000, undefined, signal => request(
-      Routes.refresh,
-      { method: 'POST', body: JSON.stringify({ refreshToken }), signal },
+      rotationId ? Routes.refreshRecoverable : Routes.refresh,
+      { method: 'POST', body: JSON.stringify({ refreshToken, rotationId }), signal },
       asSession
     ));
   } catch (error) {

@@ -32,6 +32,7 @@ export const SessionSchema = z.object({
 });
 
 export const RefreshRequestSchema = z.object({ refreshToken: z.string() });
+export const RecoverableRefreshRequestSchema = RefreshRequestSchema.extend({ rotationId: z.string().uuid() });
 export const LogoutRequestSchema = z.object({ refreshToken: z.string() });
 
 // --- Device linking by approval (anti-phishing: the already-authed device approves the new one) ---
@@ -255,6 +256,8 @@ export const ErrorCode = {
   RateLimited: 'rate_limited',
   RefreshInvalid: 'refresh_invalid',
   RefreshReused: 'refresh_reused',
+  RefreshPending: 'refresh_pending',
+  RefreshUnavailable: 'refresh_unavailable',
   BadRequest: 'bad_request',
   Unauthorized: 'unauthorized',
   BlobTooLarge: 'blob_too_large',

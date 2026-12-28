@@ -158,6 +158,7 @@ test('getAccessToken single-flights refresh: two concurrent callers → one refr
   vi.mocked(api.refresh).mockReturnValue(new Promise<Session>((r) => { resolve = r; }));
 
   const p = Promise.all([useAccount.getState().getAccessToken(), useAccount.getState().getAccessToken()]);
+  await vi.waitFor(() => expect(api.refresh).toHaveBeenCalledOnce());
   resolve(session({ accessToken: 'fresh', refreshToken: 'refresh-2' }));
   const [a, b] = await p;
 

@@ -38,6 +38,8 @@ export const SessionSchema = z.object({
 });
 
 export const RefreshRequestSchema = z.object({ refreshToken: z.string() });
+export const RotationIdSchema = z.string().uuid();
+export const RecoverableRefreshRequestSchema = RefreshRequestSchema.extend({ rotationId: RotationIdSchema });
 export const LogoutRequestSchema = z.object({ refreshToken: z.string() });
 
 // --- Device linking by approval (the already-authed device approves the new one — anti-phishing) ---
@@ -249,6 +251,8 @@ export const ErrorCode = {
   RateLimited: 'rate_limited',
   RefreshInvalid: 'refresh_invalid',
   RefreshReused: 'refresh_reused',
+  RefreshPending: 'refresh_pending',
+  RefreshUnavailable: 'refresh_unavailable',
   BadRequest: 'bad_request',
   TrialAlreadyClaimed: 'trial_already_claimed',
   NoPlan: 'no_plan',
@@ -276,6 +280,7 @@ export const Routes = {
   register: '/v1/auth/register',
   login: '/v1/auth/login',
   refresh: '/v1/auth/refresh',
+  refreshRecoverable: '/v1/auth/refresh/recoverable',
   logout: '/v1/auth/logout',
   devices: '/v1/auth/devices',
   deviceStart: '/v1/auth/device/start',
