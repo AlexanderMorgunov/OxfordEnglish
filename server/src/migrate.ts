@@ -251,6 +251,7 @@ const INDEXES: Array<{ table: string; name: string; columns: string[]; why: stri
  * pre-existing row reads NULL and the code must already treat that as the absent case.
  */
 const COLUMNS: Array<{ table: string; name: string; type: ReturnType<typeof utf8>; why: string }> = [
+  { table: 'refresh_tokens', name: 'rotation_receipt', type: utf8(), why: 'encrypted recovery receipt for an interrupted refresh' },
   { table: 'payment_grants', name: 'invoice_id', type: utf8(), why: 'the acquirer identifies a payment by invoice, not by our token' },
   { table: 'payment_grants', name: 'amount_kopecks', type: u32(), why: 'a valid signature proves who sent the callback, not what was priced' },
   { table: 'payment_grants', name: 'paid', type: bool(), why: 'a grant is minted at checkout and confirmed later; NULL reads as unpaid' },

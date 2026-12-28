@@ -6,10 +6,11 @@
  * only persists the opaque hash. See docs/yc-backend-setup.md for the schema.
  */
 import { randomBytes, createHash } from 'node:crypto';
-import type { AuthStore } from '../store.js';
+import type { AuthStore, RotateResult } from '../store.js';
 import type { Device } from '../contract.js';
 import { query, withSerializableTx, TypedValues as T, Types, num, type Tx } from '../ydb.js';
 import { isAbortedTransaction } from '../ydbRetry.js';
+import { recoverRefreshRotation, sealRefreshRotation } from '../refreshRotation.js';
 
 const newRefreshToken = (): string => randomBytes(32).toString('base64url');
 const hashToken = (t: string): string => createHash('sha256').update(t).digest('base64');
@@ -67,6 +68,19 @@ async function revokeFamily(tx: Tx, familyId: string): Promise<void> {
 }
 
 export class YdbAuthStore implements AuthStore {
+  private recoveryReady = false;
+
+  async refreshRecoveryReady(): Promise<boolean> {
+    if (this.recoveryReady) return true;
+    try {
+      await query('SELECT rotation_receipt FROM refresh_tokens LIMIT 0;');
+      this.recoveryReady = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async getAccount(accountId: string): Promise<{ verifierHash: string } | null> {
     const [rows] = await query('DECLARE $id AS Utf8; SELECT verifier_hash FROM accounts WHERE account_id=$id;', { $id: T.utf8(accountId) });
     return rows[0] ? { verifierHash: str(rows[0].verifier_hash) } : null;
@@ -136,11 +150,11 @@ export class YdbAuthStore implements AuthStore {
     return token;
   }
 
-  async rotateRefresh(token: string): Promise<{ status: 'ok'; token: string; accountId: string; deviceId: string } | { status: 'invalid' } | { status: 'reused' }> {
+  async rotateRefresh(token: string, rotationId?: string): Promise<RotateResult> {
     const h = hashToken(token);
     return withSerializableTx(async (tx) => {
       const [rows] = await tx.exec(
-        'DECLARE $h AS Utf8; SELECT account_id, device_id, family_id, used, revoked, expires_at FROM refresh_tokens WHERE token_hash=$h;',
+        'DECLARE $h AS Utf8; SELECT account_id, device_id, family_id, used, revoked, expires_at, rotation_receipt FROM refresh_tokens WHERE token_hash=$h;',
         { $h: T.utf8(h) }
       );
       const rec = rows[0];
@@ -149,12 +163,32 @@ export class YdbAuthStore implements AuthStore {
         return { status: 'invalid' as const };
       }
       if (rec.used === true) {
+        if (rec.rotation_receipt != null) {
+          const recovery = recoverRefreshRotation(token, rotationId, str(rec.rotation_receipt));
+          if (recovery.status === 'pending' || recovery.status === 'invalid') {
+            await tx.exec('SELECT 1;', {}, true);
+            return { status: recovery.status };
+          }
+          if (recovery.status === 'ok') {
+            const [successors] = await tx.exec(
+              'DECLARE $h AS Utf8; SELECT account_id, device_id, family_id, used, revoked, expires_at FROM refresh_tokens WHERE token_hash=$h;',
+              { $h: T.utf8(hashToken(recovery.token)) }
+            );
+            const retry = successors[0];
+            await tx.exec('SELECT 1;', {}, true);
+            if (!retry || retry.family_id !== rec.family_id || retry.account_id !== rec.account_id || retry.device_id !== rec.device_id || retry.used === true || retry.revoked === true || tsMs(retry.expires_at) < Date.now()) return { status: 'invalid' as const };
+            return { status: 'ok' as const, token: recovery.token, accountId: str(rec.account_id), deviceId: str(rec.device_id) };
+          }
+        }
         await revokeFamily(tx, str(rec.family_id)); // theft signal → kill the family
         await tx.exec('SELECT 1;', {}, true);
         return { status: 'reused' as const };
       }
       const next = newRefreshToken();
-      await tx.exec('DECLARE $h AS Utf8; UPSERT INTO refresh_tokens (token_hash, used) VALUES ($h, true);', { $h: T.utf8(h) });
+      const receipt = rotationId ? sealRefreshRotation(token, rotationId, next) : undefined;
+      await tx.exec('DECLARE $h AS Utf8; DECLARE $receipt AS Utf8?; UPSERT INTO refresh_tokens (token_hash, used, rotation_receipt) VALUES ($h, true, $receipt);', {
+        $h: T.utf8(h), $receipt: receipt ? T.optional(T.utf8(receipt)) : T.optionalNull(Types.UTF8),
+      });
       await tx.exec(
         'DECLARE $h AS Utf8; DECLARE $a AS Utf8; DECLARE $d AS Utf8; DECLARE $f AS Utf8; DECLARE $e AS Timestamp;' +
           'UPSERT INTO refresh_tokens (token_hash, account_id, device_id, family_id, used, revoked, expires_at) VALUES ($h, $a, $d, $f, false, false, $e);',

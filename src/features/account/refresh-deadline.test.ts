@@ -41,3 +41,20 @@ test('shared refresh stays single-flight until deadline and permits recovery aft
   expect(await useAccount.getState().getAccessToken()).toBe('synthetic-access');
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+test('a rolled-back API cannot consume a recoverable refresh through the legacy route', async () => {
+  localStorage.setItem('oxford-account', JSON.stringify({ accountId: reply.accountId, deviceId: reply.deviceId, refreshToken: 'synthetic-refresh', incarnation: 'synthetic-incarnation' }));
+  useAccount.setState({ status: 'authenticated', accountId: reply.accountId, accessToken: null, accessExpiresAt: 0 });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+    .mockImplementation(async () => Response.json({ ...reply, accessExpiresAt: Date.now() + 600_000 }));
+  vi.stubGlobal('fetch', fetchMock);
+  expect(await useAccount.getState().getAccessToken()).toBeNull();
+  expect(useAccount.getState().status).toBe('authenticated');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const first = fetchMock.mock.calls[0]!;
+  expect(first[0]).toBe('https://api.test/v1/auth/refresh/recoverable');
+  expect(await useAccount.getState().getAccessToken()).toBe('synthetic-access');
+  expect(fetchMock.mock.calls[1]?.[0]).toBe(first[0]);
+  expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(first[1]?.body);
+});

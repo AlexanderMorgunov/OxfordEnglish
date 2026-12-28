@@ -218,8 +218,27 @@ test('credential write failure records only the safe storage event', async () =>
   });
   vi.mocked(api.refresh).mockResolvedValue(session('account-A', 'refresh-next'));
   await useAccount.getState().refresh();
+  expect(api.refresh).not.toHaveBeenCalled();
   expect(sessionDiagnostics().some(({ event }) => event === 'storage_write_failed')).toBe(true);
   expect(JSON.stringify(sessionDiagnostics())).not.toContain('synthetic-private-storage-error');
+});
+
+test('a failed successor write preserves the pending rotation for a later recovery', async () => {
+  const original = Storage.prototype.setItem;
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === 'oxford-account' && JSON.parse(value).refreshToken === 'refresh-next') throw new Error('synthetic-storage-error');
+    original.call(this, key, value);
+  });
+  vi.mocked(api.refresh).mockResolvedValue(session('account-A', 'refresh-next'));
+  await useAccount.getState().refresh();
+  const pending = JSON.parse(localStorage.getItem('oxford-account')!);
+  expect(pending.refreshToken).toBe('refresh-A');
+  expect(pending.rotationId).toEqual(expect.any(String));
+  spy.mockRestore();
+  await useAccount.getState().refresh();
+  expect(api.refresh).toHaveBeenLastCalledWith('refresh-A', pending.rotationId);
+  expect(JSON.parse(localStorage.getItem('oxford-account')!)).not.toHaveProperty('rotationId');
+  expect(JSON.parse(localStorage.getItem('oxford-account')!).refreshToken).toBe('refresh-next');
 });
 
 test('new credentials cannot commit while the old logout wipe is still running', async () => {
