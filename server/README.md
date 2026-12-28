@@ -25,15 +25,41 @@ Set `AI_CALL_ENABLED=true`,
 on the API, with `VITE_AI_CALL_ENABLED=true` in the client. The API verifies the
 account's trial/Pro entitlement and charges its AI quota. Session state, operation
 leases, audio, translations and review are shared via YDB and expire after 45 minutes.
-The first successful turn includes the review cost (six AI units); subsequent turns
-cost four, translations one. The review remains available if the subscription expires
-during the call. Set both `AI_CALL_VOICE_MONTHLY_CHARS` (all accounts combined) and
-`AI_CALL_VOICE_ACCOUNT_MONTHLY_CHARS` (per account) to positive, provisioned character
-limits. These are calendar-month application budgets in UTC, independent of the
-ElevenLabs billing date; synthesis is reserved against both before contacting ElevenLabs.
-Missing production limits keep the call unavailable. Local in-memory defaults are 30,000
-and 3,000 characters, respectively. Account deletion purges private calls and personal
-usage; the aggregate voice budget contains only a count.
+The first successful turn reserves twelve AI units for review plus six for the
+reply; later replies cost six, translations one, and newly synthesized voice one
+unit per five characters rounded up. Replay of stored audio is free. The review
+remains available if the subscription expires during the call, with at most three
+review attempts per session; a permanently failed review refunds its reservation
+in the original quota period.
+
+Set both AI_CALL_VOICE_MONTHLY_CHARS (all accounts combined) and
+AI_CALL_VOICE_ACCOUNT_MONTHLY_CHARS (per account) to positive provisioned
+character limits. Real ElevenLabs usage is scoped to the authenticated subscription
+reset timestamp and remaining credits, refreshed once per minute in the shared
+store. The provider cap is debited before synthesis. Configure
+AI_CALL_VOICE_MAX_CREDITS_PER_CHAR (conservative default 1) from a measured
+model/voice/key rate; AI_CALL_VOICE_RESERVE_CREDITS reserves credits for external
+authoring (default 6000). Missing or unavailable voice budget permits text-only
+calls. Fixture-only in-memory limits use the calendar month. Account deletion
+purges private calls and per-account counters; shared provider exposure remains.
+
+Managed DeepSeek requests, including retries, reserve a conservative uncached
+input/output envelope before upstream work. Known usage settles the reservation;
+unknown outcomes retain it. The durable shared guard uses UTC application months
+and integer USD microdollars. Pilot defaults are
+AI_DEEPSEEK_GLOBAL_MONTHLY_MICROS=5000000 and
+AI_DEEPSEEK_ACCOUNT_MONTHLY_MICROS=1000000. The Flash envelope uses
+AI_DEEPSEEK_INPUT_MICROS_PER_MILLION=500000 and
+AI_DEEPSEEK_OUTPUT_MICROS_PER_MILLION=2000000; these are ceiling rates. Other
+model IDs need explicit ceilings. All limits are server-only configuration.
+The provider guard requires the ai_call_data table even when telephoning is off.
+
+Before deployment, add nullable ai_bonus and ai_revision with the entitlement
+migration, route all traffic to the updated API, and then deploy the web bundle.
+Avoid mixed old/new quota writers: old revisions lack bonus/revision accounting.
+On rollback pause bonus grants and managed AI traffic until a compatible
+single API revision is serving, or use a rollback build containing the additive
+entitlement accounting.
 For an independently running managed HTTP proxy, set the pinned Lockbox
 references ELEVENLABS_XRAY_SECRET_ID and ELEVENLABS_XRAY_SECRET_VERSION,
 with ELEVENLABS_PROXY_URL=http://127.0.0.1:10809. Grant the API service account

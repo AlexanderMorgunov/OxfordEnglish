@@ -19,8 +19,11 @@ let fail = false;
 const completer: Completer = async messages => {
   const prompt = messages[0]?.content ?? '';
   if (fail) throw Error('upstream failure');
-  if (prompt.includes('intent classifier')) return JSON.stringify({ asksInterview: true, asksAvailability: true,
-    timeIntent: 'none', time: null, callerIntent: 'none', repeat: false, farewell: false, correction: null });
+  if (prompt.includes('intent classifier')) {
+    const repeat = JSON.parse(messages.at(-1)!.content).learnerMessage === 'Could you repeat that?';
+    return JSON.stringify({ asksInterview: !repeat, asksAvailability: !repeat,
+      timeIntent: 'none', time: null, callerIntent: 'none', repeat, farewell: false, correction: null });
+  }
   if (prompt.includes('Translate the exact')) return 'Как прошло собеседование?';
   if (prompt.includes('supportive English teacher')) return JSON.stringify({ summaryRu: 'Хороший вопрос.', strengths: [], corrections: [], nextStepRu: 'Повторите вопрос.' });
   return "It went well, thanks! I've only got a minute before a meeting. Can we talk at five?";
@@ -48,13 +51,20 @@ const [first, duplicate] = await Promise.all([post('turn', input), post('turn', 
 assert.equal(first.status, 200);
 assert.equal(duplicate.status, 200);
 assert.equal(voices, 1);
-assert.deepEqual(await first.json(), await duplicate.json());
-assert.equal((await ent.get(owner))?.aiUsed, 6);
+const firstBody = await first.json() as { reply: string };
+assert.deepEqual(firstBody, await duplicate.json());
+const firstCost = 18 + Math.ceil(Array.from(firstBody.reply).length / 5);
+assert.equal((await ent.get(owner))?.aiUsed, firstCost);
+const repeat = await post('turn', { ...input, turnId: randomUUID(), text: 'Could you repeat that?' });
+assert.equal(repeat.status, 200);
+assert.equal((await repeat.json() as { reply: string }).reply, firstBody.reply);
+assert.equal(voices, 1);
+assert.equal((await ent.get(owner))?.aiUsed, firstCost + 6);
 assert.equal((await post('turn', { ...input, text: 'Different text' })).status, 409);
 const translate = { sessionId, turnId: input.turnId, speaker: 'ben' };
 assert.equal((await post('translate', translate)).status, 200);
 assert.equal((await post('translate', translate, access, secondInstance)).status, 200);
-assert.equal((await ent.get(owner))?.aiUsed, 7);
+assert.equal((await ent.get(owner))?.aiUsed, firstCost + 7);
 assert.equal((await post('analyze', { sessionId })).status, 409);
 assert.equal((await post('end', { sessionId }, access, secondInstance)).status, 200);
 // The review was paid by the first turn and must remain available after the plan lapses.
@@ -62,12 +72,51 @@ const paid = (await ent.get(owner))!;
 await ent.put({ ...paid, paidUntil: Date.now() - 1 });
 assert.equal((await post('analyze', { sessionId })).status, 200);
 assert.equal((await post('analyze', { sessionId })).status, 200);
-assert.equal((await ent.get(owner))?.aiUsed, 7);
+assert.equal((await ent.get(owner))?.aiUsed, firstCost + 7);
 await store.purge(owner);
 assert.equal((await post('analyze', { sessionId })).status, 404);
 await ent.put(applyPayment(null, owner, Date.now(), 30));
 const blocked = aiCallRoutes(ent, completer, synthesize, store, { globalChars: 239, accountChars: 239 });
 assert.equal((await post('start', {}, access, blocked)).status, 429);
+const textStart = await post('start', { textOnly: true }, access, blocked);
+assert.equal(textStart.status, 200);
+const textSession = await textStart.json() as { sessionId: string; textOnly: boolean };
+assert.equal(textSession.textOnly, true);
+const beforeTextVoices = voices;
+const textTurn = await post('turn', { ...input, sessionId: textSession.sessionId, turnId: randomUUID() }, access, blocked);
+assert.equal(textTurn.status, 200);
+assert.equal((await textTurn.json() as { audio: { audioUrl: string | null } }).audio.audioUrl, null);
+assert.equal(voices, beforeTextVoices);
+assert.equal((await ent.get(owner))?.aiUsed, 18);
+await post('end', { sessionId: textSession.sessionId }, access, blocked);
+
+// Personal text budget remains usable even when the generated audio would exceed it.
+await ent.put({ ...applyPayment(null, owner, Date.now(), 30), aiUsed: 9980 });
+const lowStart = await post('start', {});
+assert.equal(lowStart.status, 200);
+const lowSession = await lowStart.json() as { sessionId: string };
+const lowTurn = await post('turn', { ...input, sessionId: lowSession.sessionId, turnId: randomUUID() });
+assert.equal(lowTurn.status, 200);
+const lowBody = await lowTurn.json() as { textOnly: boolean; audio: { audioUrl: string | null } };
+assert.equal(lowBody.audio.audioUrl, null);
+assert.equal(lowBody.textOnly, true);
+assert.equal((await ent.get(owner))?.aiUsed, 9998);
+assert.equal(voices, beforeTextVoices);
+assert.equal((await post('turn', { ...input, sessionId: lowSession.sessionId, turnId: randomUUID() })).status, 429);
+assert.equal((await post('end', { sessionId: lowSession.sessionId })).status, 200);
+assert.equal((await post('analyze', { sessionId: lowSession.sessionId })).status, 200);
+
+// Upstream voice errors refund only the voice debit and retain the successful text.
+await ent.put(applyPayment(null, owner, Date.now(), 30));
+const failedVoice = aiCallRoutes(ent, completer, async () => { throw Error('voice failure'); }, store, budget);
+const failedStart = await post('start', {}, access, failedVoice);
+assert.equal(failedStart.status, 200);
+const failedSession = await failedStart.json() as { sessionId: string };
+const fallback = await post('turn', { ...input, sessionId: failedSession.sessionId, turnId: randomUUID() }, access, failedVoice);
+assert.equal(fallback.status, 200);
+assert.equal((await ent.get(owner))?.aiUsed, 18);
+assert.equal((await fallback.json() as { textOnly: boolean }).textOnly, true);
+await post('end', { sessionId: failedSession.sessionId }, access, failedVoice);
 const budgetStore = new InMemoryCallDataStore();
 const small = { globalChars: 200, accountChars: 160 };
 const reservations = await Promise.all([

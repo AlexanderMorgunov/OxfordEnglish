@@ -73,6 +73,26 @@ describe('runTask', () => {
     expect(useEntitlement.getState().entitlement?.ai.used).toBe(7);
   });
 
+  it('applies an authoritative refund snapshot even when an AI request fails', async () => {
+    setPlan(PLAN({ ai: { used: 99, limit: 100, revision: 3 } }));
+    signIn();
+    vi.mocked(api.aiComplete).mockRejectedValue(new ApiFailure('ai_unavailable', 503, undefined, { used: 98, limit: 100, revision: 4 }));
+    await expect(runTask({ task: 'translate', text: 'x' }, null, vi.fn())).rejects.toThrow();
+    expect(useEntitlement.getState().entitlement?.ai).toEqual({ used: 98, limit: 100, revision: 4 });
+  });
+
+  it('reloads quota after a response is lost even if the request falls back', async () => {
+    setPlan(PLAN({ ai: { used: 99, limit: 100, revision: 3 } }));
+    signIn();
+    const refresh = vi.spyOn(api, 'getEntitlement').mockResolvedValue(PLAN({ ai: { used: 98, limit: 100, revision: 4 } }));
+    try {
+      vi.mocked(api.aiComplete).mockRejectedValue(new ApiFailure('network', 0));
+      expect(await runTask({ task: 'translate', text: 'x' }, BYOK, async () => 'byok')).toBe('byok');
+      await vi.waitFor(() => expect(useEntitlement.getState().entitlement?.ai.used).toBe(98));
+      expect(refresh).toHaveBeenCalledOnce();
+    } finally { refresh.mockRestore(); }
+  });
+
   it('falls back to BYOK when the managed call fails — a paying user is never worse off', async () => {
     setPlan(PLAN());
     signIn();

@@ -9,6 +9,8 @@
  * controllable flag would let a paid account re-trigger that on our balance.
  */
 import type { ChatMessage } from './aiPrompts.js';
+import { InMemoryCallDataStore } from './ai-call/store.js';
+import { ProviderSpendBudget, spendLimitsFromEnv } from './aiSpendBudget.js';
 
 const BASE_URL = (process.env.AI_BASE_URL ?? 'https://api.deepseek.com').replace(/\/$/, '');
 
@@ -34,6 +36,7 @@ export type CompleteOpts = {
   signal?: AbortSignal;
   /** Only for the usage log — the upstream never sees it. */
   task?: string;
+  accountId?: string;
 };
 export type Completer = (messages: ChatMessage[], opts: CompleteOpts) => Promise<string>;
 
@@ -46,67 +49,74 @@ export class AiUpstreamError extends Error {
   }
 }
 
-export const deepseekCompleter: Completer = async (messages, opts) => {
-  const key = process.env.DEEPSEEK_API_KEY;
-  if (!key) throw new AiUpstreamError('DEEPSEEK_API_KEY is not set');
+export function createDeepseekCompleter(budget: ProviderSpendBudget): Completer {
+  return async (messages, opts) => {
+    const key = process.env.DEEPSEEK_API_KEY;
+    if (!key) throw new AiUpstreamError('DEEPSEEK_API_KEY is not set');
 
-  const deadline = AbortSignal.timeout(UPSTREAM_DEADLINE_MS);
-  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+    const deadline = AbortSignal.timeout(UPSTREAM_DEADLINE_MS);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let res: Response;
-    try {
-      res = await fetch(`${BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-          model: AI_MODEL,
-          messages,
-          temperature: opts.temperature,
-          max_tokens: opts.maxTokens,
-          // DeepSeek rejects `reasoning_effort: none`; this is the form it accepts.
-          thinking: { type: 'disabled' },
-          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
-        }),
-        signal,
-      });
-    } catch (e) {
-      if (deadline.aborted) throw new AiUpstreamError('upstream deadline exceeded');
-      throw e;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal.aborted) throw signal.reason;
+      const reservation = await budget.reserve(opts.accountId, messages, opts.maxTokens);
+      let res: Response;
+      try {
+        res = await fetch(`${BASE_URL}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+          body: JSON.stringify({
+            model: AI_MODEL,
+            messages,
+            temperature: opts.temperature,
+            max_tokens: opts.maxTokens,
+            // DeepSeek rejects `reasoning_effort: none`; this is the form it accepts.
+            thinking: { type: 'disabled' },
+            ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+          }),
+          signal,
+        });
+      } catch (e) {
+        if (deadline.aborted) throw new AiUpstreamError('upstream deadline exceeded');
+        throw e;
+      }
+
+      if (res.status === 429 || res.status >= 500) {
+        // Shorter than the client's backoff on purpose: this runs inside a request the user is waiting on.
+        // Give up rather than sleep past our own deadline and be killed by the platform instead.
+        if (deadline.aborted) throw new AiUpstreamError('upstream deadline exceeded');
+        await sleep(2 ** attempt * 600);
+        continue;
+      }
+      if (!res.ok) throw new AiUpstreamError(`upstream ${res.status}: ${(await res.text()).slice(0, 200)}`);
+
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string }; finish_reason?: string }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
+      };
+      try { await budget.settle(reservation, data.usage); } catch { /* Retain the conservative reservation when settlement is uncertain. */ }
+      const choice = data.choices?.[0];
+      const content = choice?.message?.content?.trim();
+      if (!content) throw new AiUpstreamError('empty completion');
+      // A completion cut off at the token cap is a half-sentence. The route caches whatever it gets, in a
+      // cache SHARED BY EVERY USER — so one truncated answer would be served forever to everyone asking
+      // the same thing. Refuse it: the caller refunds the quota and the user sees a retryable error
+      // instead of a permanent stub.
+      if (choice?.finish_reason === 'length') throw new AiUpstreamError('completion truncated at the token cap');
+      // Token counts only — never the prompt or the answer. This is what turns the provisional
+      // TRIAL_AI_REQUESTS / PRO_AI_REQUESTS into measured numbers; it is also why it carries no account id.
+      const u = data.usage;
+      if (u) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[ai-usage] task=${opts.task ?? '?'} model=${AI_MODEL} prompt=${u.prompt_tokens ?? 0} ` +
+            `completion=${u.completion_tokens ?? 0} prefix_cached=${u.prompt_cache_hit_tokens ?? 0}`
+        );
+      }
+      return content;
     }
+    throw new AiUpstreamError('upstream rate-limited after retries');
+  };
+}
 
-    if (res.status === 429 || res.status >= 500) {
-      // Shorter than the client's backoff on purpose: this runs inside a request the user is waiting on.
-      // Give up rather than sleep past our own deadline and be killed by the platform instead.
-      if (deadline.aborted) throw new AiUpstreamError('upstream deadline exceeded');
-      await sleep(2 ** attempt * 600);
-      continue;
-    }
-    if (!res.ok) throw new AiUpstreamError(`upstream ${res.status}: ${(await res.text()).slice(0, 200)}`);
-
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string }; finish_reason?: string }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
-    };
-    const choice = data.choices?.[0];
-    const content = choice?.message?.content?.trim();
-    if (!content) throw new AiUpstreamError('empty completion');
-    // A completion cut off at the token cap is a half-sentence. The route caches whatever it gets, in a
-    // cache SHARED BY EVERY USER — so one truncated answer would be served forever to everyone asking
-    // the same thing. Refuse it: the caller refunds the quota and the user sees a retryable error
-    // instead of a permanent stub.
-    if (choice?.finish_reason === 'length') throw new AiUpstreamError('completion truncated at the token cap');
-    // Token counts only — never the prompt or the answer. This is what turns the provisional
-    // TRIAL_AI_REQUESTS / PRO_AI_REQUESTS into measured numbers; it is also why it carries no account id.
-    const u = data.usage;
-    if (u) {
-      // eslint-disable-next-line no-console
-      console.log(
-        `[ai-usage] task=${opts.task ?? '?'} model=${AI_MODEL} prompt=${u.prompt_tokens ?? 0} ` +
-          `completion=${u.completion_tokens ?? 0} prefix_cached=${u.prompt_cache_hit_tokens ?? 0}`
-      );
-    }
-    return content;
-  }
-  throw new AiUpstreamError('upstream rate-limited after retries');
-};
+export const deepseekCompleter = createDeepseekCompleter(new ProviderSpendBudget(new InMemoryCallDataStore(), spendLimitsFromEnv(AI_MODEL)));

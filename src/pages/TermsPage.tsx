@@ -187,8 +187,8 @@ function Service({ ru }: { ru: boolean }) {
       </p>
       <p>
         {ru
-          ? `Стандартная стоимость: 199 ₽ за 30 дней, 499 ₽ за 90 дней или 1499 ₽ за 365 дней. Во время акции применяются цены, указанные на странице Pro; итоговая сумма и срок показываются перед оплатой. Бюджет ИИ — ${PRO_AI_UNITS.toLocaleString('ru-RU')} единиц за каждые 30 дней активного Pro; одна единица — это один короткий запрос, задачи с большим объёмом текста расходуют несколько единиц. Остаток отображается в настройках аккаунта.`
-          : `Standard prices: 199 ₽ for 30 days, 499 ₽ for 90 days or 1499 ₽ for 365 days. During a sale, prices on the Pro page apply; the total and period are shown before payment. The AI budget is ${PRO_AI_UNITS.toLocaleString('en-GB')} units per 30 days of active Pro. One unit is one short request; larger tasks cost several. The balance is shown in account settings.`}
+          ? `Стандартная стоимость: 199 ₽ за 30 дней, 499 ₽ за 90 дней или 1499 ₽ за 365 дней. Во время акции применяются цены, указанные на странице Pro; итоговая сумма и срок показываются перед оплатой. Бюджет ИИ — ${PRO_AI_UNITS.toLocaleString('ru-RU')} единиц за каждые 30 дней активного Pro; расход зависит от вида и объёма задания, включая новые ответы в звонках и синтез речи. Доступность озвучивания зависит от мощности сервиса; при её временной недоступности возможен текстовый режим. Остаток отображается в настройках аккаунта.`
+          : `Standard prices: 199 ₽ for 30 days, 499 ₽ for 90 days or 1499 ₽ for 365 days. During a sale, prices on the Pro page apply; the total and period are shown before payment. The AI budget is ${PRO_AI_UNITS.toLocaleString('en-GB')} units per 30 days of active Pro. Usage depends on the task and its size, including new call replies and speech synthesis. Voice availability depends on service capacity; text mode may be available when voice is temporarily unavailable. The balance is shown in account settings.`}
       </p>
       <p>
         {ru

@@ -129,7 +129,7 @@ export const EntitlementSchema = z.object({
   active: z.boolean(),
   trialEndsAt: z.number().optional(),
   paidUntil: z.number().optional(),
-  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional() }),
+  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional(), revision: z.number().optional() }),
 });
 export const TrialClaimRequestSchema = z.object({ installId: z.string().min(8).max(200) });
 
@@ -180,7 +180,7 @@ export const AiTaskRequestSchema = z.discriminatedUnion('task', [
 export const AiCompleteResponseSchema = z.object({
   content: z.string(),
   cached: z.boolean(),
-  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional() }),
+  ai: z.object({ used: z.number(), limit: z.number(), resetsAt: z.number().optional(), revision: z.number().optional() }),
 });
 
 export type AiTaskRequest = z.infer<typeof AiTaskRequestSchema>;
@@ -260,6 +260,7 @@ export const ErrorCode = {
   QuotaExhausted: 'quota_exhausted',
   InputTooLarge: 'input_too_large',
   AiUnavailable: 'ai_unavailable',
+  AiProviderBudget: 'ai_provider_budget',
   TotpInvalid: 'totp_invalid',
   TotpAlreadyEnrolled: 'totp_already_enrolled',
   TotpNotEnrolled: 'totp_not_enrolled',

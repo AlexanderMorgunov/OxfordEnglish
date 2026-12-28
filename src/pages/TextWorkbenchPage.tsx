@@ -227,7 +227,7 @@ export function TextWorkbenchPage() {
   const hasManaged = hasManagedAi(entitlement);
   const aiLocked = mode === 'ai' && !canAi;
   const modeChanged = !!result && result.mode !== mode;
-  const failure = result?.error === 'quota' ? ru ? 'Лимит AI-запросов исчерпан. Можно выбрать бесплатный перевод или настроить свой AI-ключ.' : 'The AI budget is spent. You can choose free translation or configure your own AI key.'
+  const failure = result?.error === 'quota' ? ru ? 'Бюджет ИИ исчерпан. Можно выбрать бесплатный перевод или настроить свой AI-ключ.' : 'The AI budget is spent. You can choose free translation or configure your own AI key.'
     : result?.error === 'cache' ? ru ? 'Полный AI-перевод не сохранён на этом устройстве. Можно перевести текст бесплатно.' : 'The full AI translation is not saved on this device. You can translate for free.'
       : result?.error === 'plan' ? ru ? 'Для нового AI-перевода нужен Pro или свой ключ. Сохранённые переводы остаются доступны.' : 'New AI translation needs Pro or your key. Cached translations remain available.'
       : result?.error === 'network' ? ru ? 'Нет связи с сервисом перевода. Проверьте сеть и повторите.' : 'No connection to the translation service. Check connectivity and retry.'

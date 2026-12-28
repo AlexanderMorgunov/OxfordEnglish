@@ -5,7 +5,7 @@ import type { Status } from '@/features/account/store';
 export type CallAccess = 'available' | 'plans' | 'unknown' | 'quota' | 'low-quota';
 
 // Mirrors TURN_COST + REVIEW_COST in the call start route.
-export const CALL_START_AI_COST = 6;
+export const CALL_START_AI_COST = 18;
 
 export function callAccess(status: Status, entitlement: Entitlement | null, now: number): CallAccess {
   if (status === 'anonymous') return 'plans';

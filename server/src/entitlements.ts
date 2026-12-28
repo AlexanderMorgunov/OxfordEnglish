@@ -11,6 +11,7 @@
  */
 
 import { randomBytes, createHash } from 'node:crypto';
+import { InMemoryAccessStore } from './accessStore.js';
 import { keyedHash } from './indexHash.js';
 import type { StatsRow } from './adminStats.js';
 export { indexKeyConfigured, useEphemeralIndexKey, INDEX_HASH_VERSION } from './indexHash.js';
@@ -52,6 +53,7 @@ export const TRIAL_AI_REQUESTS = 1000;
  * rather than on activity. This clears even a doubled heavy user.
  */
 export const PRO_AI_REQUESTS = 10000;
+export const PRO_AI_BONUS = 2000;
 
 /** Retention bound for a trial claim: once the trial it could block has expired plus a margin, the row
  *  can only deny a trial that is already over, so it is dead weight — and keeping a device-derived value
@@ -66,6 +68,8 @@ export type EntitlementRow = {
   trialStartedAt?: number;
   paidUntil?: number;
   aiUsed: number;
+  aiBonus?: number;
+  aiRevision?: number;
   windowStartedAt: number;
 };
 
@@ -75,7 +79,7 @@ export type Entitlement = {
   active: boolean;
   trialEndsAt?: number;
   paidUntil?: number;
-  ai: { used: number; limit: number; resetsAt?: number };
+  ai: { used: number; limit: number; resetsAt?: number; revision?: number };
 };
 
 export const FREE: Entitlement = { plan: 'free', active: false, ai: { used: 0, limit: 0 } };
@@ -119,7 +123,8 @@ export function evaluate(row: EntitlementRow | null | undefined, now: number): E
     paidUntil: row.paidUntil,
     ai: {
       used: rolled ? 0 : row.aiUsed,
-      limit: aiLimit(plan),
+      limit: aiLimit(plan) + (plan === 'pro' && !rolled ? row.aiBonus ?? 0 : 0),
+      revision: row.aiRevision ?? 0,
       resetsAt: plan === 'pro' ? (rolled ? now : row.windowStartedAt) + PRO_WINDOW_MS : undefined,
     },
   };
@@ -128,8 +133,8 @@ export function evaluate(row: EntitlementRow | null | undefined, now: number): E
 /** Start the trial. Idempotent: a row that already has a trial (or a payment) is returned unchanged,
  *  so a replayed claim can never extend the window. */
 export function grantTrial(row: EntitlementRow | null | undefined, accountId: string, now: number): EntitlementRow {
-  if (row?.trialStartedAt != null) return row;
-  return { ...(row ?? { accountId, aiUsed: 0 }), accountId, trialStartedAt: now, windowStartedAt: now, aiUsed: row?.aiUsed ?? 0 };
+  if (row?.trialStartedAt != null || row?.paidUntil != null) return row;
+  return { ...(row ?? { accountId, aiUsed: 0 }), accountId, trialStartedAt: now, windowStartedAt: now, aiUsed: 0, aiBonus: 0, aiRevision: (row?.aiRevision ?? 0) + 1 };
 }
 
 /** Apply a paid grant. Extends from the later of now and the current `paidUntil` so back-to-back
@@ -149,6 +154,8 @@ export function applyPayment(
     // Entering Pro from free/trial starts a fresh quota window; renewing mid-window keeps it.
     windowStartedAt: wasPro ? (row?.windowStartedAt ?? now) : now,
     aiUsed: wasPro ? (row?.aiUsed ?? 0) : 0,
+    aiBonus: wasPro ? row?.aiBonus : 0,
+    aiRevision: (row?.aiRevision ?? 0) + 1,
   };
 }
 
@@ -167,10 +174,12 @@ export function consumeAi(
   if (!row || plan === 'free') return { allowed: false, reason: 'no_plan', entitlement };
   const rolled = windowExpired(row, plan, now);
   const used = rolled ? 0 : row.aiUsed;
-  if (used + cost > aiLimit(plan)) return { allowed: false, reason: 'quota_exceeded', entitlement };
+  if (used + cost > entitlement.ai.limit) return { allowed: false, reason: 'quota_exceeded', entitlement };
   const next: EntitlementRow = {
     ...row,
     aiUsed: used + cost,
+    aiBonus: rolled ? 0 : row.aiBonus,
+    aiRevision: (row.aiRevision ?? 0) + 1,
     windowStartedAt: rolled ? now : row.windowStartedAt,
   };
   return { allowed: true, row: next, entitlement: evaluate(next, now) };
@@ -182,7 +191,21 @@ export function consumeAi(
  *  charge. Never goes below zero, and never revives a window that has since rolled. */
 export function refundAi(row: EntitlementRow | null | undefined, cost = 1): EntitlementRow | null {
   if (!row) return null;
-  return { ...row, aiUsed: Math.max(0, row.aiUsed - cost) };
+  return { ...row, aiUsed: Math.max(0, row.aiUsed - cost), aiRevision: (row.aiRevision ?? 0) + 1 };
+}
+
+/** A support bonus is fixed, idempotent and lasts only through the active Pro window. */
+export function grantAiBonus(row: EntitlementRow | null, now: number): EntitlementRow | null {
+  if (!row || planOf(row, now) !== 'pro') return null;
+  const rolled = windowExpired(row, 'pro', now);
+  if (!rolled && row.aiBonus === PRO_AI_BONUS) return row;
+  return {
+    ...row,
+    aiUsed: rolled ? 0 : row.aiUsed,
+    windowStartedAt: rolled ? now : row.windowStartedAt,
+    aiBonus: PRO_AI_BONUS,
+    aiRevision: (row.aiRevision ?? 0) + 1,
+  };
 }
 
 /** The pre-v2 forms, kept ONLY so the migration can find the rows it has to rewrite. Never write these. */
@@ -245,7 +268,11 @@ export type RedeemResult =
   /** Unknown, unpaid, or bound to a different account. */
   | { status: 'invalid' };
 
+export type TrialClaimResult = { status: 'granted'; row: EntitlementRow } | { status: 'already_claimed' };
+
 export interface EntitlementStore {
+  atomic<T>(work: () => Promise<T>): Promise<T>;
+  claimTrial(accountId: string, hash: string, now: number): Promise<TrialClaimResult>;
   get(accountId: string): Promise<EntitlementRow | null>;
   put(row: EntitlementRow): Promise<void>;
   /**
@@ -300,79 +327,105 @@ export interface EntitlementStore {
 }
 
 export class InMemoryEntitlementStore implements EntitlementStore {
-  async statsRows(): Promise<StatsRow[]> {
-    return [...this.rows.values()].map((r) => ({ trialStartedAt: r.trialStartedAt, paidUntil: r.paidUntil }));
-  }
-
   private rows = new Map<string, EntitlementRow>();
   private claims = new Set<string>();
   private claimedAt = new Map<string, number>();
   private grants = new Map<string, Omit<GrantDraft, 'boundTo'> & { boundToHash: string; redeemed: boolean; paid: boolean }>();
+  private readonly transaction = new InMemoryAccessStore([{ checkpoint: () => {
+    const rows = structuredClone(this.rows);
+    const claims = structuredClone(this.claims);
+    const claimedAt = structuredClone(this.claimedAt);
+    const grants = structuredClone(this.grants);
+    return () => { this.rows = rows; this.claims = claims; this.claimedAt = claimedAt; this.grants = grants; };
+  } }]);
 
-  async get(accountId: string) {
-    return this.rows.get(accountId) ?? null;
+  atomic<T>(work: () => Promise<T>): Promise<T> { return this.transaction.atomic(work); }
+
+  statsRows(): Promise<StatsRow[]> {
+    return this.atomic(async () => [...this.rows.values()].map(r => ({ trialStartedAt: r.trialStartedAt, paidUntil: r.paidUntil })));
   }
-  async put(row: EntitlementRow) {
-    this.rows.set(row.accountId, row);
+  get(accountId: string): Promise<EntitlementRow | null> {
+    return this.atomic(async () => structuredClone(this.rows.get(accountId) ?? null));
   }
-  /** Atomic by construction here: nothing awaits between the read and the write, so the event loop
-   *  cannot interleave another charge. */
-  async mutate<T>(accountId: string, decide: (row: EntitlementRow | null) => Mutation<T>): Promise<T> {
-    const { row, result } = decide(this.rows.get(accountId) ?? null);
-    if (row) this.rows.set(row.accountId, row);
-    return result;
+  put(row: EntitlementRow): Promise<void> {
+    return this.atomic(async () => { this.rows.set(row.accountId, structuredClone(row)); });
   }
-  async trialClaimed(hash: string) {
-    return this.claims.has(hash);
+  mutate<T>(accountId: string, decide: (row: EntitlementRow | null) => Mutation<T>): Promise<T> {
+    return this.atomic(async () => {
+      const { row, result } = decide(structuredClone(this.rows.get(accountId) ?? null));
+      if (row) this.rows.set(row.accountId, structuredClone(row));
+      return result;
+    });
   }
-  async markTrialClaimed(hash: string) {
-    this.claims.add(hash);
-    this.claimedAt.set(hash, Date.now());
+  claimTrial(accountId: string, hash: string, now: number): Promise<TrialClaimResult> {
+    return this.atomic(async () => {
+      const row = await this.get(accountId);
+      if (row?.trialStartedAt != null || row?.paidUntil != null) return { status: 'granted', row };
+      if (await this.trialClaimed(hash)) return { status: 'already_claimed' };
+      const next = grantTrial(row, accountId, now);
+      await this.put(next);
+      await this.markTrialClaimed(hash);
+      return { status: 'granted', row: next };
+    });
   }
-  async createGrant(draft: GrantDraft) {
-    const token = randomBytes(24).toString('base64url');
-    this.grants.set(token, { ...draft, boundToHash: bindHash(draft.boundTo), redeemed: false, paid: false });
-    return token;
+  trialClaimed(hash: string): Promise<boolean> {
+    return this.atomic(async () => this.claims.has(hash));
   }
-  async markGrantPaid(invoiceId: string, paidKopecks: number): Promise<GrantPaidResult> {
-    const g = [...this.grants.values()].find((x) => x.invoiceId === invoiceId);
-    if (!g) return 'unknown';
-    if (paidKopecks < g.amountKopecks) return 'underpaid';
-    g.paid = true;
-    return 'ok';
+  markTrialClaimed(hash: string): Promise<void> {
+    return this.atomic(async () => { this.claims.add(hash); this.claimedAt.set(hash, Date.now()); });
   }
-  async findUnclaimedGrant(accountId: string) {
-    const want = bindHash(accountId);
-    for (const [token, g] of this.grants) if (g.paid && !g.redeemed && g.boundToHash === want) return token;
-    return null;
+  createGrant(draft: GrantDraft): Promise<string> {
+    return this.atomic(async () => {
+      const token = randomBytes(24).toString('base64url');
+      this.grants.set(token, { ...draft, boundToHash: bindHash(draft.boundTo), redeemed: false, paid: false });
+      return token;
+    });
   }
-  async redeemGrant(token: string, accountId: string) {
-    const g = this.grants.get(token);
-    if (!g || g.redeemed || !g.paid) return null;
-    if (g.boundToHash !== bindHash(accountId)) return null;
-    g.redeemed = true;
-    return g.days;
+  markGrantPaid(invoiceId: string, paidKopecks: number): Promise<GrantPaidResult> {
+    return this.atomic(async () => {
+      const g = [...this.grants.values()].find(x => x.invoiceId === invoiceId);
+      if (!g) return 'unknown';
+      if (paidKopecks < g.amountKopecks) return 'underpaid';
+      g.paid = true;
+      return 'ok';
+    });
   }
-  /** Atomic by construction here, for the same reason `mutate` is: nothing awaits mid-way. */
-  async redeemInto(token: string, accountId: string, now: number): Promise<RedeemResult> {
-    const g = this.grants.get(token);
-    // Ownership is checked before anything is revealed, so `already` can only ever describe the
-    // caller's own state.
-    if (!g || !g.paid || g.boundToHash !== bindHash(accountId)) return { status: 'invalid' };
-    if (g.redeemed) return { status: 'already', row: this.rows.get(accountId) ?? null };
-    g.redeemed = true;
-    const row = applyPayment(this.rows.get(accountId) ?? null, accountId, now, g.days);
-    this.rows.set(accountId, row);
-    return { status: 'applied', row };
+  findUnclaimedGrant(accountId: string): Promise<string | null> {
+    return this.atomic(async () => {
+      const want = bindHash(accountId);
+      for (const [token, g] of this.grants) if (g.paid && !g.redeemed && g.boundToHash === want) return token;
+      return null;
+    });
   }
-  async purge(accountId: string) {
-    this.rows.delete(accountId);
+  redeemGrant(token: string, accountId: string): Promise<number | null> {
+    return this.atomic(async () => {
+      const g = this.grants.get(token);
+      if (!g || g.redeemed || !g.paid || g.boundToHash !== bindHash(accountId)) return null;
+      g.redeemed = true;
+      return g.days;
+    });
   }
-  /** Retention sweep for trial claims (TTL in YDB; explicit here so the in-memory store can be tested). */
-  async sweepTrialClaims(now: number) {
-    for (const [hash, at] of this.claimedAt) if (now - at >= TRIAL_CLAIM_RETENTION_MS) {
-      this.claims.delete(hash);
-      this.claimedAt.delete(hash);
-    }
+  redeemInto(token: string, accountId: string, now: number): Promise<RedeemResult> {
+    return this.atomic(async () => {
+      const g = this.grants.get(token);
+      if (!g || !g.paid || g.boundToHash !== bindHash(accountId)) return { status: 'invalid' };
+      if (g.redeemed) return { status: 'already', row: await this.get(accountId) };
+      g.redeemed = true;
+      const row = applyPayment(await this.get(accountId), accountId, now, g.days);
+      await this.put(row);
+      return { status: 'applied', row };
+    });
+  }
+  purge(accountId: string): Promise<void> {
+    return this.atomic(async () => { this.rows.delete(accountId); });
+  }
+  /** Retention sweep for trial claims (TTL in YDB). */
+  sweepTrialClaims(now: number): Promise<void> {
+    return this.atomic(async () => {
+      for (const [hash, at] of this.claimedAt) if (now - at >= TRIAL_CLAIM_RETENTION_MS) {
+        this.claims.delete(hash);
+        this.claimedAt.delete(hash);
+      }
+    });
   }
 }

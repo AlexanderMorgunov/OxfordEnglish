@@ -6,6 +6,8 @@
 import {
   evaluate,
   grantTrial,
+  grantAiBonus,
+  PRO_AI_BONUS,
   applyPayment,
   consumeAi,
   planOf,
@@ -142,6 +144,14 @@ check('an ephemeral key does not overwrite one already set', bindHash(HASH_ACC) 
 delete process.env.INDEX_HMAC_KEY;
 useEphemeralIndexKey();
 check('...but does supply one when absent, so dev runs the same code path', indexKeyConfigured());
+
+const bonus = grantAiBonus({ ...pro, aiUsed: PRO_AI_REQUESTS }, T0)!;
+check('support bonus increases the current Pro budget only', evaluate(bonus, T0).ai.limit === PRO_AI_REQUESTS + PRO_AI_BONUS);
+check('support bonus does not stack', grantAiBonus(bonus, T0)?.aiBonus === PRO_AI_BONUS);
+check('bonus expires with the window', evaluate({ ...bonus, paidUntil: T0 + 90 * 86_400_000 }, T0 + PRO_WINDOW_MS).ai.limit === PRO_AI_REQUESTS);
+check('paid renewal keeps the existing bonus', applyPayment(bonus, ACC, T0, 30).aiBonus === PRO_AI_BONUS);
+check('trial cannot receive a support bonus', grantAiBonus(trial, T0) === null);
+check('old bonus does not carry into a new paid period', applyPayment({ ...bonus, paidUntil: T0 }, ACC, T0 + 1, 30).aiBonus === 0);
 
 console.log(failures === 0 ? '\nentitlements: all checks passed' : `\nentitlements: ${failures} FAILED`);
 // Set the code and let the loop drain: forcing exit() while a wasm/grpc handle is mid-close trips a

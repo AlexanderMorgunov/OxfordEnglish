@@ -25,9 +25,10 @@ export type TrialClaim = 'ok' | 'already-claimed' | 'network' | 'failed';
 type EntitlementState = {
   entitlement: Entitlement | null;
   loading: boolean;
+  quotaStale?: boolean;
   /** Last error code from a claim attempt, for the UI to explain (e.g. `trial_already_claimed`). */
   error: string | null;
-  load: () => Promise<Entitlement | null>;
+  load: (force?: boolean) => Promise<Entitlement | null>;
   claimTrial: () => Promise<TrialClaim>;
   clear: () => void;
   /** Apply the quota figures the AI proxy returns, so the counter moves without an extra round-trip. */
@@ -45,12 +46,16 @@ type EntitlementState = {
 function acceptsUsage(current: Entitlement['ai'], next: Entitlement['ai']): boolean {
   // A different budget means a different plan window: the answer was computed against a plan we are no
   // longer on. The next load() carries the authoritative figures.
+  if ((current.resetsAt == null) !== (next.resetsAt == null)) return false;
+  if (current.revision != null && next.revision != null) {
+    if (next.revision !== current.revision) return next.revision > current.revision;
+  }
   if (current.limit !== next.limit) return false;
   // A new window legitimately resets the counter, so it is the one case where `used` may fall.
   if (current.resetsAt !== next.resetsAt) {
     return next.resetsAt != null && (current.resetsAt == null || next.resetsAt > current.resetsAt);
   }
-  // Same window: two calls in flight can resolve out of order, and usage only ever grows.
+  // Legacy responses have no revision, so keep the older monotonic fallback.
   return next.used >= current.used;
 }
 
@@ -93,10 +98,11 @@ function operation() {
 export const useEntitlement = create<EntitlementState>((set, get) => ({
   entitlement: null,
   loading: false,
+  quotaStale: false,
   error: null,
 
-  load: () => {
-    if (loadFlight?.current()) return loadFlight.promise;
+  load: (force = false) => {
+    if (!force && loadFlight?.current()) return loadFlight.promise;
     const op = operation();
     const startedUsage = usageRevision;
     const startedPlan = planRevision;
@@ -106,20 +112,25 @@ export const useEntitlement = create<EntitlementState>((set, get) => ({
     flight.promise = (async () => {
       try {
         const token = await op.wait(useAccount.getState().getAccessToken());
-        if (!token || !op.current()) return null;
+        if (!op.current()) return null;
+        if (!token) {
+          if (startedPlan === planRevision && loadFlight === flight) set({ quotaStale: true });
+          return null;
+        }
         const loaded = await op.wait(api.getEntitlement(token, op.signal));
         if (!op.current() || startedPlan !== planRevision || loadFlight !== flight) return null;
         const held = get().entitlement;
         let entitlement = loaded;
-        if (held && startedUsage !== usageRevision && held.plan === loaded.plan && held.ai.limit === loaded.ai.limit &&
+        if (held && startedUsage !== usageRevision && held.plan === loaded.plan &&
           !acceptsUsage(held.ai, loaded.ai)) entitlement = { ...loaded, ai: held.ai };
         // The plan read has no installation-level trial eligibility; it cannot undo a known denial.
         const error = loaded.plan === 'free' && !loaded.trialEndsAt && get().error === 'trial_already_claimed'
           ? 'trial_already_claimed' : null;
-        set({ entitlement, error });
+        set({ entitlement, error, quotaStale: false });
         return entitlement;
       } catch {
         // A transient failure must not downgrade a known subscription.
+        if (op.owned() && startedPlan === planRevision && loadFlight === flight) set({ quotaStale: true });
         return null;
       } finally {
         op.finish();
@@ -148,7 +159,7 @@ export const useEntitlement = create<EntitlementState>((set, get) => ({
       const entitlement = await op.wait(api.claimTrial(token, installId, op.signal));
       if (!current()) return 'failed';
       planRevision += 1;
-      set({ entitlement, error: null });
+      set({ entitlement, error: null, quotaStale: false });
       if (unusedFree && entitlement.plan === 'trial' && entitlement.active) void track('trial_started');
       return 'ok';
     } catch (e) {
@@ -178,14 +189,21 @@ export const useEntitlement = create<EntitlementState>((set, get) => ({
     loadFlight = null;
     for (const controller of pending) controller.abort();
     pending.clear();
-    set({ entitlement: null, error: null, loading: false });
+    set({ entitlement: null, error: null, loading: false, quotaStale: false });
   },
 
   applyUsage: (ai) => {
     const current = get().entitlement;
-    if (!current || !acceptsUsage(current.ai, ai)) return;
+    if (!current) { void get().load(); return; }
+    const planChanged = (current.ai.resetsAt == null) !== (ai.resetsAt == null) || (current.ai.limit === 0) !== (ai.limit === 0);
+    const older = current.ai.revision != null && ai.revision != null && ai.revision < current.ai.revision;
+    if (planChanged) {
+      if (!older) void get().load(true);
+      return;
+    }
+    if (!acceptsUsage(current.ai, ai)) return;
     usageRevision += 1;
-    set({ entitlement: { ...current, ai } });
+    set({ entitlement: { ...current, ai }, quotaStale: false });
   },
 }));
 
@@ -290,13 +308,15 @@ export function quotaNotice(e: Entitlement | null, ru: boolean): { level: 'warn'
   const level = quotaLevel(e);
   if (level === 'ok' || !e) return null;
   const left = Math.max(0, e.ai.limit - e.ai.used);
+  const percent = left / e.ai.limit * 100;
+  const remaining = percent < 1 ? ru ? 'менее 1%' : 'less than 1%' : Math.round(percent) + '%';
 
   if (level === 'warn') {
     return {
       level,
       text: ru
-        ? `ИИ-запросы почти израсходованы: осталось ${left} из ${e.ai.limit}.`
-        : `AI budget almost spent: ${left} of ${e.ai.limit} left.`,
+        ? `Бюджет ИИ почти исчерпан: осталось ${remaining}.`
+        : `AI budget almost spent: ${remaining} left.`,
     };
   }
 
