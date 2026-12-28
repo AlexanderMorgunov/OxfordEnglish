@@ -37,10 +37,11 @@ type Operation = { key: string; identity: string; cost: number; cached?: object;
 type Claim = { kind: 'cached'; body: object } | { kind: 'review-unavailable' } | { kind: 'wait' } | { kind: 'run'; session: Session; lease: Lease; operation: Operation };
 const sessionKey = (value: string) => 'session:' + value;
 const publicTurn = ({ turnId, learner, source, reply, audioUrl, voiceStatus }: StoredTurn): CallTurn => ({ turnId, learner, source, reply, audioUrl, voiceStatus });
-const snapshot = (session: Session) => ({ sessionId: session.id, ...conversationSnapshot(session.state), textOnly: session.textOnly ?? false, transcript: session.history.map(publicTurn) });
+const snapshot = (session: Session) => ({ sessionId: session.id, ...conversationSnapshot(session.state, session.history), textOnly: session.textOnly ?? false, transcript: session.history.map(publicTurn) });
 const turnResponse = (session: Session, index: number) => {
   const turn = session.history[index]!;
-  return { sessionId: session.id, ...conversationSnapshot(turn.stateAfter), textOnly: session.history.slice(0, index + 1).some(turn => !!turn.voiceStatus), transcript: session.history.slice(0, index + 1).map(publicTurn),
+  const history = session.history.slice(0, index + 1);
+  return { sessionId: session.id, ...conversationSnapshot(turn.stateAfter, history), textOnly: history.some(turn => !!turn.voiceStatus), transcript: history.map(publicTurn),
     turnId: turn.turnId, reply: turn.reply, audio: { audioUrl: turn.audioUrl } };
 };
 const fail = (code: string, status: number, ai?: ReturnType<typeof evaluate>['ai']) => Response.json({ error: { code }, ...(ai && { ai }) }, { status, headers: { 'Cache-Control': 'no-store' } });

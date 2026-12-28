@@ -258,6 +258,8 @@ test('lesson recording, speed, pause and authored Russian translation remain ind
   showLesson();
   const audio = document.querySelector('audio')!;
   expect(audio.getAttribute('src')).toContain(section!.blocks[0]!.audio!.src);
+  expect(screen.getByRole('radio', { name: '1×' })).toHaveAttribute('aria-checked', 'true');
+  expect(audio.playbackRate).toBe(1);
   await user.click(screen.getByRole('radio', { name: '1.25×' }));
   expect(audio.playbackRate).toBe(1.25);
   await user.click(screen.getAllByRole('button', { name: 'Play paragraph' })[0]!);

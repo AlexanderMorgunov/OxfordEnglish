@@ -22,6 +22,7 @@ const offer = () => screen.queryByRole('link', { name: 'Выбрать пери�
 beforeEach(() => {
   mock.pilot = false;
   mock.start.mockReset();
+  mock.end.mockReset().mockResolvedValue(undefined);
   useUiLang.setState({ lang: 'ru' });
   useAccount.setState({ status: 'anonymous', accountId: null });
   useEntitlement.setState({ entitlement: null, loading: false, load: originalLoad });
@@ -83,4 +84,27 @@ test('local pilot remains available to an anonymous tester', () => {
   open();
   expect(callButton()).toBeEnabled();
   expect(offer()).toBeNull();
+});
+
+test('a requested hint displays a complete repeatable English sentence and can be hidden', async () => {
+  mock.pilot = true;
+  mock.start.mockResolvedValueOnce({
+    sessionId: 'call-hint-fixture', goals: [false, false, false],
+    goalsText: ['Узнать, как прошло собеседование', 'Договориться о времени', 'Уточнить, кто позвонит'],
+    goalHints: ['Начните с How did…?', '', ''],
+    nextHint: { goal: 'Узнать, как прошло собеседование', example: 'Hi, Ben! How did your interview go?' },
+    mainGoalCount: 3, extraGoals: [], turns: 0, ended: false, agreement: null, transcript: [],
+  });
+  open();
+  await userEvent.click(callButton());
+  const toggle = await screen.findByRole('button', { name: 'Нужна подсказка' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(toggle);
+  const example = screen.getByText('Hi, Ben! How did your interview go?');
+  expect(example).toHaveAttribute('lang', 'en');
+  expect(example).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Ваша реплика' })).toHaveValue('');
+  await userEvent.click(screen.getByRole('button', { name: 'Скрыть подсказку' }));
+  expect(example).not.toBeInTheDocument();
+  expect(mock.start).toHaveBeenCalledOnce();
 });

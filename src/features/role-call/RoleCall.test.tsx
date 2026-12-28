@@ -124,11 +124,15 @@ test('a full checked role earns durable credit after the conversation ends and a
   expect(attempts).toHaveLength(1);
   expect(attempts[0]).toMatchObject({ correct: true, userAnswer: 'completed' });
   expect(useSessionResults.getState().results[id]?.solved).toBe(true);
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+  click('Continue lesson');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(scroll).not.toHaveBeenCalled();
   vi.useFakeTimers();
-  click('Start again'); click('Answer'); finish();
+  click('Repeat call'); click('Answer'); finish();
   click('Skip without checking'); finish(); click('Skip without checking'); finish();
   expect(screen.getByRole('heading', { name: 'Repeat not completed' })).toBeVisible();
-  click('Back to day summary');
+  click('Back to lesson');
   expect(screen.getByRole('button', { name: 'Repeat call' })).toBeVisible();
   act(() => {
     useSessionResults.getState().reset([id]);

@@ -183,7 +183,7 @@ function ReadingSession({ section, showGlossaryList = true }: ReadingSectionProp
   const canSpeak = useSpeechAvailable();
   const load = useVocabStore((s) => s.load);
   const ru = useUiLang((s) => s.lang) === 'ru';
-  const [rateKey, setRateKey] = useState<ReadingRateKey>('0.75');
+  const [rateKey, setRateKey] = useState<ReadingRateKey>('1');
   const textRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const wordReturn = useWordReturn(s => s.entry);

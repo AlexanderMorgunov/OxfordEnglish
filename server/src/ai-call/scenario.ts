@@ -241,12 +241,35 @@ export function verifiedCorrection(correction: IntentData['correction'], origina
   return correction;
 }
 
+function nextBenHint(state: CallState) {
+  if (state.ended) return undefined;
+  const index = goals(state).findIndex(goal => !goal);
+  if (index === 0) return { goal: SCENARIO.goals[0], example: "Hi, Ben! How did your interview go?" };
+  if (index === 1) return { goal: SCENARIO.goals[1], example: state.offeredTime === 1110
+    ? "Half past six works for me."
+    : state.offeredTime === 1020
+      ? "I'm busy at five. Could we talk at half past six?"
+      : "I'm free after six. Could we talk at half past six?" };
+  if (index === 2) return { goal: SCENARIO.goals[2], example: "I'll call you then." };
+  const extra = SCENARIO.extraGoals.find(goal => state.extraGoals.includes(goal.id) && !state.extraEvidence[goal.id]);
+  if (extra) return { goal: extra.title, example: extra.id === 'result-timing'
+    ? "When will you hear the result of the interview?"
+    : "Good luck with your meeting!" };
+  return undefined;
+}
+
 export function publicState(state: CallState) {
   const extras = SCENARIO.extraGoals.filter(goal => state.extraGoals.includes(goal.id));
+  const achieved = goals(state);
+  const nextHint = nextBenHint(state);
+  const goalHints = [...SCENARIO.hints, ...extras.map(goal => goal.hint)];
+  const firstUnfinished = achieved.indexOf(false);
+  if (nextHint && firstUnfinished >= 0) goalHints[firstUnfinished] = nextHint.example;
   return {
-    goals: goals(state), turns: state.turnCount, ended: state.ended,
+    goals: achieved, turns: state.turnCount, ended: state.ended,
     goalsText: [...SCENARIO.goals, ...extras.map(goal => goal.title)],
-    goalHints: [...SCENARIO.hints, ...extras.map(goal => goal.hint)],
+    goalHints,
+    nextHint,
     mainGoalCount: SCENARIO.goals.length,
     extraGoals: state.extraGoals,
     agreement: state.agreedTime === null ? null : { time: timeDisplay(state.agreedTime), caller: state.caller },
