@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { findEvidence } from './review.js';
 import { MAX_TURNS, SCENARIO, initialState, publicState, type CallState } from './scenario.js';
-import { getGuidedScenario, type GuidedScenario } from './guidedCatalog.js';
+import { getGuidedScenario, type GuidedScenario, type GoalDefinition } from './guidedCatalog.js';
 import { planLeoCallback } from './leoCallback.js';
 
 export const GuidedIntent = z.object({
@@ -52,19 +52,57 @@ function selectedGoals(state: GuidedState) {
   return [...scenario.goals, ...scenario.extras.filter(goal => state.extraGoals.includes(goal.id))];
 }
 
-export function conversationSnapshot(state: ConversationState) {
+type PeerHistory = readonly { reply: string }[];
+
+function hintForGoal(goal: GoalDefinition, history: PeerHistory) {
+  const context = goal.hintContext;
+  if (context && !context.requires.every(pattern =>
+    history.some(turn => new RegExp(pattern, 'i').test(turn.reply)))) return { goal: 'Уточнить детали у собеседника', example: context.fallback };
+  return goal.example ? { goal: goal.title, example: goal.example } : undefined;
+}
+
+function nextGuidedHint(state: GuidedState, goals: ReturnType<typeof selectedGoals>, history: PeerHistory) {
+  if (state.ended) return undefined;
+  const eligible = goals.filter(goal => !state.evidence[goal.id] &&
+    [...goal.after ?? [], ...goal.dependsOn ?? []].every(id => Boolean(state.evidence[id])));
+  const goal = eligible.find(goal => !farewellWords.test(hintForGoal(goal, history)?.example ?? '')) ?? eligible[0];
+  if (!goal) return goals.every(goal => Boolean(state.evidence[goal.id]))
+    ? { goal: 'Завершить разговор', example: 'Thanks for your help. Talk to you later!' }
+    : { goal: 'Уточнить детали', example: 'Could you repeat that, please?' };
+  if (state.scenarioId === 'leo-train' && state.callback) {
+    const { offeredTime, agreedTime } = state.callback;
+    if (goal.id === 'reject' && offeredTime === null && agreedTime === null) {
+      return { goal: goal.title, example: "Hi, Leo! I'm at work until six. When can we talk?" };
+    }
+    if (goal.id === 'reject' && (offeredTime === 19 * 60 || agreedTime === 19 * 60)) {
+      return { goal: goal.title, example: "I'm busy at five, but seven works for me." };
+    }
+    if (goal.id === 'time' && offeredTime === 19 * 60) {
+      return { goal: goal.title, example: "Seven works for me." };
+    }
+  }
+  return hintForGoal(goal, history);
+}
+
+export function conversationSnapshot(state: ConversationState, history: PeerHistory = []) {
   if (!isGuided(state)) return { ...publicState(state), scenarioId: 'ben-interview', outcome: null as string | null };
   const scenario = scenarioFor(state);
   const selected = selectedGoals(state);
-  return { scenarioId: state.scenarioId, goals: selected.map(goal => Boolean(state.evidence[goal.id])),
-    turns: state.turnCount, ended: state.ended, goalsText: selected.map(goal => goal.title), goalHints: selected.map(goal => goal.hint),
-    mainGoalCount: scenario.goals.length, extraGoals: state.extraGoals, agreement: null,
+  const goals = selected.map(goal => Boolean(state.evidence[goal.id]));
+  const nextHint = nextGuidedHint(state, selected, history);
+  const goalHints = selected.map(goal => hintForGoal(goal, history)?.example ?? goal.hint);
+  // Older clients display the hint at the first unfinished index.
+  const firstUnfinished = goals.indexOf(false);
+  if (nextHint && firstUnfinished >= 0) goalHints[firstUnfinished] = nextHint.example;
+  return { scenarioId: state.scenarioId, goals,
+    turns: state.turnCount, ended: state.ended, goalsText: selected.map(goal => goal.title), goalHints,
+    nextHint, mainGoalCount: scenario.goals.length, extraGoals: state.extraGoals, agreement: null,
     outcome: state.callback?.agreedTime != null && state.callback.caller
       ? `${String(Math.floor(state.callback.agreedTime / 60)).padStart(2, '0')}:${String(state.callback.agreedTime % 60).padStart(2, '0')} · ${state.callback.caller === 'learner' ? 'вы позвоните Лео' : 'Лео позвонит вам'}`
       : scenario.goals.every(goal => Boolean(state.evidence[goal.id])) && !state.callback ? scenario.outcome : null };
 }
 
-const farewellWords = /\b(?:bye|goodbye|see you|speak (?:to you )?later|talk (?:to you )?later|got to go|have to go|that's all|that is all)\b/i;
+export const farewellWords = /\b(?:bye|goodbye|see you|speak (?:to you )?(?:later|soon)|talk (?:to you )?(?:later|soon)|got to go|have to go|that['’]s (?:all|everything)|that is all)\b/i;
 const simpleAcceptance = /^(?:\s*(?:yes|yeah|yep|ok(?:ay)?|sure|right|fine|great|thanks|thank you)[,!.?\s]*)+$/i;
 const greetingOnly = /^(?:\s*(?:hi|hello|hey|good morning|good afternoon|good evening)[,!.?\s]*)+$/i;
 

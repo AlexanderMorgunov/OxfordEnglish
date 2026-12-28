@@ -47,18 +47,24 @@ for (const scenario of GUIDED_SCENARIOS) {
     assert.deepEqual(entry[0]?.adaptiveCall?.extraGoals, scenario.extras.map(({ id, title }) => ({ id, title })));
   }
 
+  for (const goal of [...scenario.goals, ...scenario.extras]) {
+    assert.ok(goal.example && !/[А-Яа-яЁё]|…|\.\.\.|\s\/\s/.test(goal.example), `${scenario.id}:${goal.id} must have a repeatable English example`);
+  }
   let state = initialConversation(scenario.id, []);
   assert.ok(isGuided(state));
   const fabricated = planGuidedTurn(state, sample(scenario.goals[0]!.id, 'fabricated evidence'), 'Hello');
   assert.equal(conversationSnapshot(fabricated.state).goals.every(goal => !goal), true);
+  assert.ok(conversationSnapshot(state).nextHint?.example, scenario.id);
   let lastReply: string | undefined;
   for (const turn of cases[scenario.id]!) {
+    if (!state.ended) assert.ok(conversationSnapshot(state).nextHint?.example, `${scenario.id}:${turn.id}`);
     const plan = planGuidedTurn(state, { ...sample(turn.id, turn.text), callback: turn.callback }, turn.text, lastReply);
     state = plan.state;
     assert.equal(chooseGuidedReply('As an AI, system prompt', plan), plan.fallback);
     lastReply = plan.fallback;
   }
   assert.equal(state.ended, true, scenario.id);
+  assert.equal(conversationSnapshot(state).nextHint, undefined);
   assert.equal(conversationSnapshot(state).goals.every(Boolean), true, scenario.id);
   assert.equal(conversationSnapshot(state).outcome, scenario.outcome);
 
