@@ -25,9 +25,18 @@ test('cold start retains a legacy persisted session when refresh is offline', as
   expect(useAccount.getState().accessToken).toBeNull();
   await useAccount.getState().refresh();
   expect(useAccount.getState().status).toBe('authenticated');
-  expect(JSON.parse(localStorage.getItem('oxford-account')!)).toEqual(persisted);
+  const pending = JSON.parse(localStorage.getItem('oxford-account')!);
+  expect(pending).toEqual({ ...persisted, rotationId: expect.any(String) });
+  expect(api.refresh).toHaveBeenCalledWith(persisted.refreshToken, pending.rotationId);
   const { sessionDiagnostics } = await import('./session-diagnostics');
   expect(sessionDiagnostics().map(({ event }) => event)).toEqual(['session_present', 'refresh_network']);
+  vi.resetModules();
+  const restartedApi = await import('./api');
+  vi.mocked(restartedApi.refresh).mockResolvedValue({ ...persisted, refreshToken: 'synthetic-successor', accessToken: 'synthetic-access', accessExpiresAt: Date.now() + 600_000 });
+  const { useAccount: restarted } = await import('./store');
+  expect(await restarted.getState().getAccessToken()).toBe('synthetic-access');
+  expect(restartedApi.refresh).toHaveBeenLastCalledWith(persisted.refreshToken, pending.rotationId);
+  expect(JSON.parse(localStorage.getItem('oxford-account')!)).not.toHaveProperty('rotationId');
 });
 
 test.each(['{}', '{', 'null'])('damaged account storage %s boots anonymously with safe diagnostics', async (raw) => {
@@ -47,4 +56,18 @@ test('a legacy session without device identity retains its refresh credential', 
   expect(useAccount.getState().status).toBe('authenticated');
   expect(await useAccount.getState().getAccessToken()).toBe('synthetic-access');
   expect(useAccount.getState().deviceId).toBe('original-device');
+});
+
+test('a malformed stored rotation identity is regenerated before refresh', async () => {
+  localStorage.setItem('oxford-account', JSON.stringify({ accountId: 'synthetic-account', deviceId: 'synthetic-device', refreshToken: 'synthetic-refresh', rotationId: 'bad' }));
+  const api = await import('./api');
+  const { RotationIdSchema } = await import('./contract');
+  vi.mocked(api.refresh).mockImplementation(async (token, rotationId) => {
+    expect(token).toBe('synthetic-refresh');
+    expect(RotationIdSchema.safeParse(rotationId).success).toBe(true);
+    return { accountId: 'synthetic-account', deviceId: 'synthetic-device', refreshToken: 'synthetic-next', accessToken: 'synthetic-access', accessExpiresAt: Date.now() + 600_000 };
+  });
+  const { useAccount } = await import('./store');
+  expect(await useAccount.getState().getAccessToken()).toBe('synthetic-access');
+  expect(JSON.parse(localStorage.getItem('oxford-account')!)).not.toHaveProperty('rotationId');
 });

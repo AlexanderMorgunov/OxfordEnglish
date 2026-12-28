@@ -1,8 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { randomUUID } from 'node:crypto';
 import {
   AuthRequestSchema,
   RefreshRequestSchema,
+  RecoverableRefreshRequestSchema,
   LogoutRequestSchema,
   DeviceStartRequestSchema,
   DeviceApproveRequestSchema,
@@ -70,10 +71,12 @@ export function authRoutes(store: AuthStore, security?: AccessSecurity): Hono {
     return c.json(await issueSession(body.data.accountId, body.data.deviceName, false, body.data.deviceId));
   }));
 
-  app.post('/v1/auth/refresh', transaction(async (c) => {
-    const body = RefreshRequestSchema.safeParse(await c.req.json().catch(() => null));
+  const refresh = (recoverable: boolean) => transaction(async (c) => {
+    const body = (recoverable ? RecoverableRefreshRequestSchema : RefreshRequestSchema).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return err(ErrorCode.BadRequest, 400);
-    const rot = await store.rotateRefresh(body.data.refreshToken);
+    const rotationId = 'rotationId' in body.data && typeof body.data.rotationId === 'string' ? body.data.rotationId : undefined;
+    const rot = await store.rotateRefresh(body.data.refreshToken, rotationId);
+    if (rot.status === 'pending') return c.json({ error: { code: ErrorCode.RefreshPending } }, 409);
     if (rot.status === 'reused') return err(ErrorCode.RefreshReused, 401);
     if (rot.status === 'invalid') return err(ErrorCode.RefreshInvalid, 401);
     if (security && await security.rows.available() && !await security.refreshAllowed(body.data.refreshToken, rot.accountId)) return err(ErrorCode.RefreshInvalid, 401);
@@ -89,7 +92,22 @@ export function authRoutes(store: AuthStore, security?: AccessSecurity): Hono {
       accessExpiresAt: access.expiresAt,
     };
     return c.json(session);
-  }));
+  });
+  const readyRefresh = (recoverable: boolean) => {
+    const handle = refresh(recoverable);
+    return async (c: Context) => {
+      c.header('Cache-Control', 'no-store');
+      if (!await store.refreshRecoveryReady()) return c.json({ error: { code: ErrorCode.RefreshUnavailable } }, 503);
+      return handle(c);
+    };
+  };
+  app.get('/health/auth-refresh', async c => {
+    c.header('Cache-Control', 'no-store');
+    const ready = await store.refreshRecoveryReady();
+    return c.json({ ready }, ready ? 200 : 503);
+  });
+  app.post('/v1/auth/refresh', readyRefresh(false));
+  app.post('/v1/auth/refresh/recoverable', readyRefresh(true));
 
   app.post('/v1/auth/logout', transaction(async (c) => {
     const body = LogoutRequestSchema.safeParse(await c.req.json().catch(() => null));

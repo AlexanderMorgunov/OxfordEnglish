@@ -8,7 +8,7 @@ import { adoptGuestGameRecords } from '@/db/game-records';
 
 import { releasePreviousAccountData, wipeSyncedData } from '@/features/sync/engine';
 import { discardAllBookFiles } from '@/features/reader/storage';
-import type { Device, DeviceStartResponse, Session } from './contract';
+import { RotationIdSchema, type Device, type DeviceStartResponse, type Session } from './contract';
 import { invalidateDataScope } from './dataScope';
 import { recordSessionEvent } from './session-diagnostics';
 import { readRegistrationDraft, writeRegistrationDraft } from './registrationDraft';
@@ -63,6 +63,8 @@ type Persisted = {
   accountId: string;
   deviceId: string;
   refreshToken: string;
+  /** Kept with the old token until its successor has been persisted. */
+  rotationId?: string;
   /** Local session identity: adoption changes it, ordinary refresh rotation does not. */
   incarnation?: string;
   /**
@@ -120,7 +122,8 @@ function load(): Persisted | null {
       recordSessionEvent('storage_invalid');
       return null;
     }
-    return { ...parsed, deviceId: 'deviceId' in parsed ? parsed.deviceId : '',
+    const rotationId = RotationIdSchema.safeParse('rotationId' in parsed ? parsed.rotationId : undefined);
+    return { ...parsed, deviceId: 'deviceId' in parsed ? parsed.deviceId : '', rotationId: rotationId.success ? rotationId.data : undefined,
       incarnation: 'incarnation' in parsed && typeof parsed.incarnation === 'string' ? parsed.incarnation : undefined } as Persisted;
   } catch {
     recordSessionEvent('storage_read_failed');
@@ -263,7 +266,7 @@ function ensureDeviceId(): string {
   const existing = load();
   if (existing?.deviceId) return existing.deviceId;
   const id = randomId();
-  save({ accountId: existing?.accountId ?? '', deviceId: id, refreshToken: existing?.refreshToken ?? '', incarnation: existing?.incarnation, lastAccountId: existing?.lastAccountId, fileOwner: existing?.fileOwner, dataOwner: existing?.dataOwner });
+  save({ ...existing, accountId: existing?.accountId ?? '', deviceId: id, refreshToken: existing?.refreshToken ?? '' });
   return id;
 }
 
@@ -366,12 +369,6 @@ export const useAccount = create<AccountState>((set, get) => {
     if (adoptAnonymous) await adoptGuestGameRecords(s.accountId, captureAccountSessionOwner()).catch(() => undefined);
     return captureAccountSessionOwner();
   });
-
-  const captureCredentialOwner = () => {
-    const generation = authGeneration;
-    const session = load();
-    return () => generation === authGeneration && sameSession(session, load());
-  };
 
   const captureLogicalSessionOwner = captureAccountSessionOwner;
 
@@ -575,15 +572,27 @@ export const useAccount = create<AccountState>((set, get) => {
       const generation = authGeneration;
       if (refreshInFlight?.generation === generation && sameSession(refreshInFlight.session, stored)) return refreshInFlight.promise;
       const run = async () => {
-        if (generation !== authGeneration) return;
-        const current = load();
-        if (current?.accountId !== stored.accountId || current.deviceId !== stored.deviceId || !current.refreshToken) return;
-        const ownsSession = captureCredentialOwner();
+        // Persist the operation before contacting the server. It survives a lost response,
+        // reload or another tab taking over after the cross-tab refresh lock is released.
+        const current = await withSessionOwnership(() => {
+          const latest = load();
+          if (generation !== authGeneration || !latest?.refreshToken || !sameLogicalSession(stored, latest)) return null;
+          if (latest.rotationId) return latest;
+          const pending = { ...latest, rotationId: crypto.randomUUID() };
+          save(pending);
+          const persisted = load();
+          return sameSession(pending, persisted) && persisted?.rotationId === pending.rotationId ? persisted : null;
+        });
+        if (!current) return;
+        const ownsSession = () => {
+          const persisted = load();
+          return generation === authGeneration && sameSession(current, persisted) && sameLogicalSession(current, persisted) && persisted?.rotationId === current.rotationId;
+        };
         try {
           // Read INSIDE the lock. Read outside it and a tab that queues behind another tab's rotation
           // sends the token that rotation just retired; the server reads a replayed token as theft and
           // revokes the whole family, dropping every tab to anonymous — with nothing actually stolen.
-          const session = await api.refresh(current.refreshToken);
+          const session = await api.refresh(current.refreshToken, current.rotationId);
           await withSessionOwnership(() => {
             if (ownsSession()) applySession(session, true);
           });

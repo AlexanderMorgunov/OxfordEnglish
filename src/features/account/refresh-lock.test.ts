@@ -50,8 +50,8 @@ test('the token is read after the lock is taken, not before', async () => {
   vi.stubGlobal('navigator', {
     ...navigator,
     locks: {
-      request: async (_name: string, run: () => Promise<void>) => {
-        stored('refresh-rotated'); // the other tab got there first
+      request: async (name: string, run: () => Promise<void>) => {
+        if (name === 'account-refresh') stored('refresh-rotated'); // the other tab got there first
         return run();
       },
     },
@@ -61,11 +61,33 @@ test('the token is read after the lock is taken, not before', async () => {
   useAccount.setState({ status: 'authenticated', accountId: 'acc-1' });
   await useAccount.getState().refresh();
 
-  expect(api.refresh).toHaveBeenCalledWith('refresh-rotated');
+  expect(api.refresh).toHaveBeenCalledWith('refresh-rotated', expect.any(String));
   vi.unstubAllGlobals();
 });
 
 test('a refresh with nothing stored sends nothing at all', async () => {
   await useAccount.getState().refresh();
   expect(api.refresh).not.toHaveBeenCalled();
+});
+
+test('a failed response keeps its rotation identity until the successor is saved', async () => {
+  stored('refresh-old');
+  useAccount.setState({ status: 'authenticated', accountId: 'acc-1', accessToken: null, accessExpiresAt: 0 });
+  vi.mocked(api.refresh).mockRejectedValueOnce(new api.ApiFailure('network', 0));
+  await useAccount.getState().refresh();
+  const pending = JSON.parse(localStorage.getItem(KEY)!);
+  expect(pending.rotationId).toEqual(expect.any(String));
+  expect(api.refresh).toHaveBeenCalledWith('refresh-old', pending.rotationId);
+  expect(useAccount.getState().status).toBe('authenticated');
+
+  vi.mocked(api.refresh).mockResolvedValueOnce(session('refresh-recovered'));
+  await useAccount.getState().refresh();
+  expect(api.refresh).toHaveBeenLastCalledWith('refresh-old', pending.rotationId);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).not.toHaveProperty('rotationId');
+  expect(JSON.parse(localStorage.getItem(KEY)!).refreshToken).toBe('refresh-recovered');
+
+  vi.mocked(api.refresh).mockResolvedValueOnce(session('refresh-next'));
+  await useAccount.getState().refresh();
+  expect(api.refresh).toHaveBeenLastCalledWith('refresh-recovered', expect.any(String));
+  expect(vi.mocked(api.refresh).mock.calls.at(-1)?.[1]).not.toBe(pending.rotationId);
 });

@@ -6,11 +6,12 @@
  */
 import { randomBytes, createHash } from 'node:crypto';
 import type { Device } from './contract.js';
+import { recoverRefreshRotation, sealRefreshRotation } from './refreshRotation.js';
 
 const newRefreshToken = (): string => randomBytes(32).toString('base64url');
 const hashToken = (t: string): string => createHash('sha256').update(t).digest('base64');
 
-type RefreshRec = { accountId: string; deviceId: string; familyId: string; used: boolean };
+type RefreshRec = { accountId: string; deviceId: string; familyId: string; used: boolean; rotationReceipt?: string };
 type LinkReq = {
   codeHash: string;
   newDeviceName?: string;
@@ -20,9 +21,10 @@ type LinkReq = {
   deviceId?: string;
   refreshToken?: string;
 };
-type RotateResult =
+export type RotateResult =
   | { status: 'ok'; token: string; accountId: string; deviceId: string }
   | { status: 'invalid' }
+  | { status: 'pending' }
   | { status: 'reused' };
 
 export interface AuthStore {
@@ -42,9 +44,10 @@ export interface AuthStore {
   listDevices(accountId: string): Promise<Device[]>;
   /** Issue a fresh refresh token for a new session (returns the raw token to hand to the client). */
   issueRefresh(accountId: string, deviceId: string): Promise<string>;
+  refreshRecoveryReady(): Promise<boolean>;
   /** Rotate: invalidate the presented token, issue its successor. Detects reuse of an already-rotated
    *  token and, on reuse, revokes the whole family (see design H4). */
-  rotateRefresh(token: string): Promise<RotateResult>;
+  rotateRefresh(token: string, rotationId?: string): Promise<RotateResult>;
   revokeByToken(token: string): Promise<void>;
   /** Revoke a device: kill all its refresh families and drop it from the device list. */
   revokeDevice(accountId: string, deviceId: string): Promise<void>;
@@ -66,6 +69,8 @@ export interface AuthStore {
 }
 
 export class InMemoryAuthStore implements AuthStore {
+  async refreshRecoveryReady(): Promise<boolean> { return true; }
+
   checkpoint(): () => void {
     const snapshot = structuredClone({ accounts: this.accounts, refresh: this.refresh, revokedFamilies: this.revokedFamilies, devices: this.devices, deviceFamilies: this.deviceFamilies, links: this.links, registerHits: this.registerHits });
     return () => {
@@ -120,17 +125,27 @@ export class InMemoryAuthStore implements AuthStore {
     this.deviceFamilies.set(key, fams);
     return token;
   }
-  async rotateRefresh(token: string): Promise<RotateResult> {
+  async rotateRefresh(token: string, rotationId?: string): Promise<RotateResult> {
     const h = hashToken(token);
     const rec = this.refresh.get(h);
     if (!rec || this.revokedFamilies.has(rec.familyId)) return { status: 'invalid' };
     if (rec.used) {
+      if (rec.rotationReceipt) {
+        const recovery = recoverRefreshRotation(token, rotationId, rec.rotationReceipt);
+        if (recovery.status === 'pending' || recovery.status === 'invalid') return { status: recovery.status };
+        if (recovery.status === 'ok') {
+          const retry = this.refresh.get(hashToken(recovery.token));
+          if (!retry || retry.used || retry.familyId !== rec.familyId || retry.accountId !== rec.accountId || retry.deviceId !== rec.deviceId) return { status: 'invalid' };
+          return { status: 'ok', token: recovery.token, accountId: rec.accountId, deviceId: rec.deviceId };
+        }
+      }
       // A rotated token presented again = theft signal → kill the whole family.
       this.revokedFamilies.add(rec.familyId);
       return { status: 'reused' };
     }
-    rec.used = true;
     const next = newRefreshToken();
+    if (rotationId) rec.rotationReceipt = sealRefreshRotation(token, rotationId, next);
+    rec.used = true;
     this.refresh.set(hashToken(next), { accountId: rec.accountId, deviceId: rec.deviceId, familyId: rec.familyId, used: false });
     return { status: 'ok', token: next, accountId: rec.accountId, deviceId: rec.deviceId };
   }

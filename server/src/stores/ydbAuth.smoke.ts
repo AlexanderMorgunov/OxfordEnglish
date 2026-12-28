@@ -3,7 +3,7 @@
  *   YDB_ENDPOINT=... YDB_DATABASE=... YDB_ACCESS_TOKEN_CREDENTIALS=$(yc iam create-token) npx tsx src/stores/ydbAuth.smoke.ts
  * Uses a random accountId each run so it doesn't collide; leaves rows behind (harmless test data).
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { YdbAuthStore } from './ydbAuth.js';
 import { driver } from '../ydb.js';
 
@@ -15,6 +15,7 @@ const check = (name: string, cond: boolean) => {
 
 const s = new YdbAuthStore();
 const acc = 'acc-' + randomBytes(8).toString('hex');
+check('refresh receipt schema ready', await s.refreshRecoveryReady());
 
 check('getAccount(unknown) → null', (await s.getAccount(acc)) === null);
 await s.createAccount(acc, 'argon2-hash-placeholder');
@@ -34,6 +35,16 @@ const reuse = await s.rotateRefresh(rt); // present the old (used) token again
 check('reuse old token → reused', reuse.status === 'reused');
 const afterReuse = await s.rotateRefresh(rot.status === 'ok' ? rot.token : ''); // family should be revoked
 check('family revoked after reuse → invalid', afterReuse.status === 'invalid');
+
+const old = await s.issueRefresh(acc, dev);
+const rotationId = randomUUID();
+const [a, b] = await Promise.all([s.rotateRefresh(old, rotationId), s.rotateRefresh(old, rotationId)]);
+check('same recoverable rotation survives concurrent transactions', a.status === 'ok' && b.status === 'ok' && a.token === b.token);
+check('legacy retry is pending without revoking the successor', (await s.rotateRefresh(old)).status === 'pending');
+const repeated = await s.rotateRefresh(old, rotationId);
+check('exact retry returns the same successor', a.status === 'ok' && repeated.status === 'ok' && repeated.token === a.token);
+check('different rotation ID revokes the family', (await s.rotateRefresh(old, randomUUID())).status === 'reused');
+check('successor remains revoked after mismatched replay', (await s.rotateRefresh(a.status === 'ok' ? a.token : '', randomUUID())).status === 'invalid');
 
 // Device linking by approval
 const link = await s.createLinkRequest('New Laptop');
