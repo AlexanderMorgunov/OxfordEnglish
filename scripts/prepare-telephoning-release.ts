@@ -22,6 +22,10 @@ for (const day of days) {
   if (roleCalls.length !== 1 || freeCalls.length !== 1 || guideIndex < 1 || day.sections[guideIndex - 1]?.type !== 'listening') throw new Error(`Incomplete course day: ${day.id}`);
   const call = freeCalls[0];
   if (!call) throw new Error(`Free call missing: ${day.id}`);
+  if (typeof call === 'string') {
+    if (day.id !== 'tel-02.d01' || call !== 'ben-interview') throw new Error(`Unexpected legacy free call: ${day.id}`);
+    continue;
+  }
   const scenario = scenariosByDay.get(day.id);
   const isBen = day.id === 'tel-02.d01';
   const expectedId = scenario?.id ?? (isBen ? 'ben-interview' : undefined);
