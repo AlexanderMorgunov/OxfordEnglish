@@ -10,8 +10,7 @@ import {
 
 export const PUBLIC_PACK_BASE = '/packs/dev-english-a2';
 
-/** The one pack file robots.txt lets a crawler fetch, because /grammar and /grammar/<id> are indexable
- *  and render from it. Named here so the loader and robots.txt cannot drift apart silently. */
+/** Public grammar resource explicitly allowed in robots.txt for rendered article pages. */
 export const GRAMMAR_URL = `${PUBLIC_PACK_BASE}/grammar.json`;
 
 /** Resolve a pack-relative MediaRef.src to a fetchable URL. */

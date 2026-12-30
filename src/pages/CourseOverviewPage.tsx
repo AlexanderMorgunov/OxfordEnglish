@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ContentLoadError } from '@/content/ContentLoadError';
 import { Button } from '@/shared/ui';
 import { tr } from '@/features/i18n/uiLang';
@@ -8,7 +8,7 @@ import {
   subscribeDataScope,
 } from '@/features/account/dataScope';
 import { BackToReader } from '@/features/reader/BackToReader';
-import { TelephoningOverview } from '@/features/course/TelephoningOverview';
+import { TelephoningOverview, TelephoningPublicSummary } from '@/features/course/TelephoningOverview';
 import { TelephoningGate } from '@/features/course/TelephoningGate';
 import { CourseResume } from '@/features/course/CourseResume';
 import { countLabel, unitLevel } from '@/features/course/model';
@@ -66,8 +66,10 @@ const levelCopy: Record<
 
 export function CourseOverviewPage() {
   const owner = useSyncExternalStore(subscribeDataScope, getDataOwnerRevision);
-  const specialist = useSearchParams()[0].get('course') === 'telephoning';
-  return specialist ? <TelephoningGate><TelephoningOverview key={owner} /></TelephoningGate> : <CourseOverview key={owner} />;
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const specialist = pathname.replace(/\/+$/, '') === '/courses/telephoning' || params.get('course') === 'telephoning';
+  return specialist ? <TelephoningGate publicSummary={<TelephoningPublicSummary />}><TelephoningOverview key={owner} /></TelephoningGate> : <CourseOverview key={owner} />;
 }
 
 function CourseOverview() {
@@ -111,8 +113,8 @@ function CourseOverview() {
           <h1 tabIndex={-1}>General English</h1>
           <p>
             {ru
-              ? 'Программа основного курса A1–B2. От первых фраз к свободе выражения.'
-              : 'General English programme A1–B2. From your first phrases to expressing yourself freely.'}
+              ? 'Бесплатная программа английского A1–B2: грамматика, лексика, чтение, аудирование и регулярная практика.'
+              : 'Free A1–B2 English programme: grammar, vocabulary, reading, listening and regular practice.'}
           </p>
         </div>
         {pack && model && (

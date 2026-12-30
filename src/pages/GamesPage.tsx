@@ -10,6 +10,7 @@ import type { GameManifest } from '@/features/games/contract';
 import { isLumiAvailable, lumiAnnouncement } from '@/features/announcements/lumi';
 import { useCompleteAnnouncementVisit } from '@/features/announcements/model';
 import { Button } from '@/shared/ui/Button';
+import publicCatalog from '@/seo/public-catalog.json';
 import { AppIcon } from '@/shared/ui/AppIcon';
 import '@/features/games/games.css';
 import '@/features/games/catalog.css';
@@ -132,11 +133,11 @@ function GamesContent({ developer, suspended }: { developer: boolean; suspended:
             <p className="games-eyebrow">
               {t('Ещё один способ учиться', 'Another way to learn')}
             </p>
-            <h1 ref={heading} tabIndex={-1}>{t('Игры с английским.', 'Play with English.')}</h1>
+            <h1 ref={heading} tabIndex={-1}>{t('Игры для изучения английского', 'Play with English.')}</h1>
             <p>
               {t(
-                'Разбирайтесь в правилах, исследуя новые миры.',
-                'Explore new worlds and discover how English works.'
+                'Изучайте английскую грамматику и лексику в сюжетных головоломках, применяя правила на практике.',
+                'Practise English grammar and vocabulary in story-driven puzzles and put rules into action.'
               )}
             </p>
           </div>
@@ -151,6 +152,12 @@ function GamesContent({ developer, suspended }: { developer: boolean; suspended:
           ← {t('Все игры', 'All games')}
         </Link>
       )}
+      {!games && pathname.endsWith('/about') && gameId === publicCatalog.lumi.id && <header className="games-intro">
+        <div>
+          <h1>{publicCatalog.lumi.title}</h1>
+          <p>{t(publicCatalog.lumi.description, 'An adventure puzzle for learning English grammar. Build messages and help the inhabitants of the valley.')}</p>
+        </div>
+      </header>}
       {failed ? (
         <section className="games-status" role="alert">
           <h2>

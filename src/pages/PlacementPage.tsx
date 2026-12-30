@@ -132,7 +132,7 @@ export function PlacementPage() {
       <div className="mb-2 flex items-center gap-3">
         <PixelImage src="/assets/pixel/ui/placement.png" alt="" className="h-7 w-7 shrink-0" />
         <h1 className="min-w-0 text-2xl font-bold tracking-tight">
-          {ru ? 'С чего вам начать?' : 'Where should you start?'}
+          {ru ? 'Тест на уровень английского' : 'Where should you start?'}
         </h1>
       </div>
       <p className="mb-8 text-muted text-pretty">

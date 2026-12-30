@@ -5,6 +5,8 @@ import { useLearner } from '@/features/learner/store';
 import { useUiLang } from '@/features/i18n/uiLang';
 import { useTelephoningAllowed, useTelephoningAvailability } from '@/features/games/availability';
 import telephoningArt from '@/assets/courses/telephoning.png';
+import publicCatalog from '@/seo/public-catalog.json';
+import { TELEPHONING_PROGRAM_PATH } from './links';
 import { courseModel } from './model';
 import type { CourseModel } from './model';
 import { useCourseNavigation } from './navigation';
@@ -33,15 +35,11 @@ const GENERAL: CourseDefinition = {
   program: '/syllabus', specialist: false,
 };
 const TELEPHONING: CourseDefinition = {
-  title: 'English for Telephoning', level: 'A2–C1', topics: 30, days: 90,
-  artwork: telephoningArt,
-  description: {
-    ru: 'Телефонные разговоры для жизни и работы: уточнять детали, договариваться, решать проблемы и вести переговоры.',
-    en: 'Phone conversations for life and work: clarify details, make arrangements, solve problems and negotiate.',
-  },
-  program: '/syllabus?course=telephoning', specialist: true,
+  title: publicCatalog.telephoning.title, level: publicCatalog.telephoning.level,
+  topics: publicCatalog.telephoning.topics, days: publicCatalog.telephoning.days,
+  artwork: telephoningArt, description: publicCatalog.telephoning.description,
+  program: TELEPHONING_PROGRAM_PATH, specialist: true,
 };
-
 export type LearningCourse = CourseDefinition & {
   id: string;
   pack: LoadedPack | null;

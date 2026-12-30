@@ -66,8 +66,8 @@ export function AboutPage() {
     [
       t('С какого уровня можно начать?', 'Which level can I start from?'),
       t(
-        'В курсе есть уровни A1, A2, B1 и B2. Если вы начинаете с нуля, подойдёт A1; стартовый тест поможет выбрать точку входа. Справочник и читалка доступны отдельно от маршрута.',
-        'The course includes A1, A2, B1 and B2. Start at A1 if you are a beginner; the placement test can suggest a starting point. The reference and reader are also available separately.'
+        'General English охватывает уровни A1–B2, English for Telephoning — A2–C1. Если вы начинаете с нуля, подойдёт A1; стартовый тест поможет выбрать точку входа.',
+        'General English covers A1–B2 and English for Telephoning covers A2–C1. Start at A1 if you are a beginner; the placement test can suggest a starting point.'
       ),
     ],
     [
@@ -87,8 +87,8 @@ export function AboutPage() {
     [
       t('Нужна ли подписка для учёбы?', 'Do I need a subscription to study?'),
       t(
-        'Основные учебные возможности бесплатны. Pro добавляет AI и возможности работы на нескольких устройствах. Текущие условия и доступность пробного периода указаны в разделе Pro.',
-        'Core study features are free. Pro adds AI and cross-device features. Current terms and trial availability are shown in Pro.'
+        'Основные учебные возможности бесплатны. Pro добавляет ИИ-разборы, свободные телефонные разговоры с ИИ и синхронизацию между устройствами. Текущие условия и доступность пробного периода указаны в разделе Pro.',
+        'Core study features are free. Pro adds AI explanations, open-ended AI phone calls and cross-device features. Current terms and trial availability are shown in Pro.'
       ),
     ],
     [
@@ -108,6 +108,24 @@ export function AboutPage() {
     title: string;
     text: string;
   }[] = [
+    {
+      to: '/courses',
+      icon: 'sections',
+      title: t('Все курсы английского', 'English courses'),
+      text: t('General English A1–B2 и специальные программы', 'General English A1–B2 and specialist programmes'),
+    },
+    {
+      to: '/courses/telephoning',
+      icon: 'phone',
+      title: t('Английский для звонков', 'English for Telephoning'),
+      text: t('90 дней: диалоги, фразы и телефонная практика A2–C1', '90 days of dialogues, phrases and phone practice A2–C1'),
+    },
+    {
+      to: '/games',
+      icon: 'games',
+      title: t('Игры для изучения английского', 'Games for learning English'),
+      text: t('Грамматика в сюжетных головоломках', 'Grammar in story-driven puzzles'),
+    },
     {
       to: '/grammar',
       icon: 'grammar',
