@@ -1,7 +1,7 @@
 import { matchPath } from 'react-router-dom';
 
 const ROUTES = [
-  '/', '/courses', '/syllabus', '/grammar', '/grammar/:articleId', '/course/:unitId/day/:dayId',
+  '/', '/courses', '/syllabus', '/courses/telephoning', '/grammar', '/grammar/:articleId', '/course/:unitId/day/:dayId',
   '/vocabulary', '/library', '/settings/:section?', '/about', '/progress',
   '/terms', '/privacy', '/credits', '/support', '/pro', '/feedback',
 ];

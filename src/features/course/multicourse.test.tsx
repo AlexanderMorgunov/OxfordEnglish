@@ -64,6 +64,7 @@ function App({ start = '/' }: { start?: string }) {
       <Route path="/" element={<DashboardPage />} />
       <Route path="/courses" element={<CoursesPage />} />
       <Route path="/syllabus" element={<CourseOverviewPage />} />
+      <Route path="/courses/telephoning" element={<CourseOverviewPage />} />
       <Route path="/course/:unitId/day/:dayId" element={<DayPage />} />
     </Routes>
   </MemoryRouter>;

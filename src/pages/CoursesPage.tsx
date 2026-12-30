@@ -29,7 +29,7 @@ function CourseCatalogue() {
     <div className="course-page-title learning-title">
       <div>
         <h1 tabIndex={-1}>{ru ? 'Курсы' : 'Courses'}</h1>
-        <p>{ru ? 'Выберите программу, которая отвечает вашей цели.' : 'Choose the programme that fits your goal.'}</p>
+        <p>{ru ? 'Выберите бесплатную программу английского для вашей цели — общий курс или разговорную практику в специальных курсах.' : 'Choose a free English programme that fits your goal — general English or specialist conversation practice.'}</p>
       </div>
     </div>
     <CourseAccessStatus data={data} />

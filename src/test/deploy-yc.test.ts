@@ -35,6 +35,11 @@ test('web deployment delivers all onboarding media types before the app entry', 
         'fixture'
       );
     writeFileSync(join(temporary, 'dist/index.html'), '<html></html>');
+    mkdirSync(join(temporary, 'dist/courses'), { recursive: true });
+    writeFileSync(join(temporary, 'dist/courses/telephoning.html'), '<html>Course</html>');
+    writeFileSync(join(temporary, 'dist/seo-aliases.txt'), 'courses/telephoning\n');
+    writeFileSync(join(temporary, 'dist/robots.txt'), 'User-agent: *');
+    writeFileSync(join(temporary, 'dist/sitemap.xml'), '<urlset/>');
     execFileSync(
       bash,
       [
@@ -64,6 +69,13 @@ test('web deployment delivers all onboarding media types before the app entry', 
       (args) => args.includes('cp') && args.includes('dist/index.html')
     );
     expect(entry).toBeGreaterThan(-1);
+    const og = calls.findIndex(args => args.includes('sync') && args[args.indexOf('--include') + 1] === 'seo/*.png');
+    const courseAlias = calls.findIndex(args => args.includes('dist/courses/telephoning.html') && args.includes('s3://qa-no-cloud/courses/telephoning'));
+    const sitemap = calls.findIndex(args => args.includes('dist/sitemap.xml'));
+    expect(og).toBeGreaterThan(-1);
+    expect(og).toBeLessThan(entry);
+    expect(courseAlias).toBeGreaterThan(entry);
+    expect(sitemap).toBeGreaterThan(courseAlias);
     for (const [extension, mime] of [
       ['gif', 'image/gif'],
       ['png', 'image/png'],

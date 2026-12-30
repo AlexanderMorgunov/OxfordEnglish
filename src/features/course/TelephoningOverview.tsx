@@ -4,6 +4,7 @@ import { Button, PixelImage } from '@/shared/ui';
 import { ContentLoadError } from '@/content/ContentLoadError';
 import { useTelephoningStore } from '@/content/store';
 import { useTelephoningAllowed } from '@/features/games/availability';
+import publicCatalog from '@/seo/public-catalog.json';
 import { useUiLang, tr } from '@/features/i18n/uiLang';
 import { dayExerciseIds, requiredRoleCalls, roleCallId, solvedExerciseIds } from '@/features/progress/completion';
 import { BackToReader } from '@/features/reader/BackToReader';
@@ -19,6 +20,19 @@ import { telephoningCourseInfo, TELEPHONING_PACK_ID } from './useLearningCourses
 import { useTelephoningTopicArt } from './useTelephoningTopicArt';
 import './learning.css';
 
+export function TelephoningPublicSummary() {
+  const lang = useUiLang(state => state.lang);
+  const course = publicCatalog.telephoning;
+  return <section className="course-page learning-page">
+    <Link to="/courses" className="course-button course-quiet course-back">← {lang === 'ru' ? 'Все курсы' : 'All courses'}</Link>
+    <div className="learning-card learning-program-head">
+      <h1>{course.title}</h1>
+      <p>{course.description[lang]}</p>
+      <p className="course-muted">{course.practice[lang]}</p>
+      <p className="learning-course-meta">{course.level} · {countLabel(course.topics, lang === 'ru', 'topic')} · {countLabel(course.days, lang === 'ru', 'day')}</p>
+    </div>
+  </section>;
+}
 export function TelephoningOverview() {
   const lang = useUiLang(state => state.lang);
   const ru = lang === 'ru';
@@ -76,6 +90,7 @@ export function TelephoningOverview() {
         </div>
       </div>
       <CourseMeter course={course} lang={lang} progressKnown={known} />
+      <p className="mt-3 text-sm leading-relaxed text-muted">{publicCatalog.telephoning.practice[lang]}</p>
     </div>
     {progress.status === 'error' && <div role="alert" className="learning-notice">
       <p>{ru ? 'Не удалось загрузить прогресс. Сохранённые ответы не удалены.' : 'Could not load progress. Saved answers have not been deleted.'}</p>
