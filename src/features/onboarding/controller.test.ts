@@ -237,3 +237,21 @@ test('examples load only on request; Escape returns to the same step and route c
   expect(readingSuspended()).toBe(false);
   expect(document.getElementById('root')!.inert).toBe(false);
 });
+
+
+test('a temporarily hidden lesson cannot launch or retain a contextual tour', async () => {
+  const main = document.querySelector('main')!;
+  main.innerHTML = '<div aria-hidden="true"><section data-onboarding="lesson-practice"><h2>Practice</h2></section></div>';
+  const lesson = main.firstElementChild!;
+  tour.update('/course/tel-01/day/tel-01.d01', 'en');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(state.config).toBeNull();
+  expect(useOnboarding.getState().ready).toBe(false);
+  lesson.removeAttribute('aria-hidden');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(readingSuspended()).toBe(true);
+  lesson.setAttribute('aria-hidden', 'true');
+  await vi.advanceTimersByTimeAsync(50);
+  expect(readingSuspended()).toBe(false);
+  expect(document.querySelector('.ct-popover')).toBeNull();
+});

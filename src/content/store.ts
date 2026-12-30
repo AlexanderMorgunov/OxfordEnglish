@@ -41,5 +41,5 @@ export const useContentStore = createPackStore(() => loadPublicPack());
 export const TELEPHONING_BASE = '/packs/english-for-telephoning';
 export const useTelephoningStore = createPackStore(signal => localTelephoningPreview ? loadPublicPack(TELEPHONING_BASE) : loadPrivateTelephoningPack(signal));
 useTelephoningAvailability.subscribe((state, previous) => {
-  if (!localTelephoningPreview && (state.epoch !== previous.epoch || state.access !== 'allowed')) useTelephoningStore.getState().reset();
+  if (!localTelephoningPreview && (state.epoch !== previous.epoch || state.access === 'denied' || state.access === 'session-changed')) useTelephoningStore.getState().reset();
 });

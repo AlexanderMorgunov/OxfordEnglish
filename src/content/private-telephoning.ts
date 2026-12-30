@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { API_BASE } from '@/features/account/config';
 import { captureAccountSessionOwner, useAccount } from '@/features/account/store';
-import { invalidateTelephoningAvailability, telephoningAccessAllowed } from '@/features/games/availability';
+import { invalidateTelephoningAvailability, refreshGameAvailability, telephoningAccessAllowed, useTelephoningAvailability } from '@/features/games/availability';
 import { CourseIndex, Day, PackManifest } from './schema';
 import type { LoadedPack } from './loader';
 import type { Day as LessonDay } from './schema';
@@ -10,20 +10,30 @@ const SecureUrl = z.string().url().refine(value => value.startsWith('https://'))
 const Bundle = z.object({ manifest: PackManifest, course: CourseIndex, days: z.array(Day) });
 const MediaUrls = z.object({ urls: z.record(z.string(), SecureUrl) });
 
+async function ensureAccess(ownsSession: () => boolean, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (ownsSession() && !telephoningAccessAllowed() && useTelephoningAvailability.getState().access === 'suspended') {
+    await refreshGameAvailability();
+  }
+  signal.throwIfAborted();
+  if (!ownsSession() || !telephoningAccessAllowed()) throw new Error('Course access changed');
+}
+
 async function privateRequest(path: string, signal: AbortSignal, body?: object) {
   const ownsSession = captureAccountSessionOwner();
   const token = await useAccount.getState().getAccessToken();
-  if (!ownsSession() || !telephoningAccessAllowed() || (useAccount.getState().status === 'authenticated' && !token)) throw new Error('Course access unavailable');
+  await ensureAccess(ownsSession, signal);
+  if (useAccount.getState().status === 'authenticated' && !token) throw new Error('Course access unavailable');
   const response = await fetch(`${API_BASE}/v1/telephoning/${path}`, {
     method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!ownsSession() || !telephoningAccessAllowed()) throw new Error('Course access changed');
+  if (!ownsSession() || signal.aborted) throw new Error('Course access changed');
   if (response.status === 403 || response.status === 401) invalidateTelephoningAvailability();
   if (!response.ok) throw new Error('Private course request failed');
   const data: unknown = await response.json();
-  if (!ownsSession() || !telephoningAccessAllowed()) throw new Error('Course access changed');
+  await ensureAccess(ownsSession, signal);
   return data;
 }
 
@@ -33,7 +43,7 @@ export async function loadPrivateTelephoningPack(signal: AbortSignal): Promise<L
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]), cache: 'no-store', credentials: 'omit' });
   if (!response.ok) throw new Error('Course content unavailable');
   const bundle = Bundle.parse(await response.json());
-  if (!ownsSession() || !telephoningAccessAllowed()) throw new Error('Course access changed');
+  await ensureAccess(ownsSession, signal);
   if (bundle.course.id !== 'english-for-telephoning' || bundle.manifest.id !== 'english-for-telephoning') throw new Error('Unexpected course pack');
   const days = new Map(bundle.days.map(day => [day.id, day]));
   const units = bundle.course.units.map(unit => ({ ...unit, days: unit.dayIds.map(id => {
