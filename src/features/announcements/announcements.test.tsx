@@ -111,7 +111,7 @@ function App({ path = '/' }: { path?: string }) {
           <Route path="/games" element={<GamesPage />} />
           <Route path="/games/:gameId" element={<GamesPage />} />
           <Route path="/updates" element={<AnnouncementsPage />} />
-          <Route path="/syllabus" element={<TelephoningTarget />} />
+          <Route path="/courses/telephoning" element={<TelephoningTarget />} />
         </Routes>
       </ProductAnnouncements>
     </MemoryRouter>

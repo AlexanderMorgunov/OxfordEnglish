@@ -1,8 +1,9 @@
 import { lazyPage } from '@/shared/lib/lazy-page';
-import { createBrowserRouter, type RouteObject } from 'react-router-dom';
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router-dom';
 
 import { AppLayout } from '@/layout/AppLayout';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { legacyTelephoningPath, TELEPHONING_PROGRAM_PATH } from '@/features/course/links';
 
 // Everything past the dashboard is lazy so the first paint doesn't parse the reader, grammar,
 // settings, vocabulary, etc. Named exports are mapped to the default a lazy chunk expects.
@@ -41,7 +42,11 @@ const AnnouncementsPage = lazyPage(() => import('@/pages/AnnouncementsPage').the
 const routes: RouteObject[] = [
   { path: '/', element: <DashboardPage /> },
   { path: '/courses', element: <CoursesPage /> },
-  { path: '/syllabus', element: <CourseOverviewPage /> },
+  { path: '/syllabus', element: <CourseOverviewPage />, loader: ({ request }) => {
+    const target = legacyTelephoningPath(new URL(request.url));
+    return target ? redirect(target) : null;
+  } },
+  { path: TELEPHONING_PROGRAM_PATH, element: <CourseOverviewPage /> },
   { path: '/about', element: <AboutPage /> },
   { path: '/android', element: <AndroidAppPage /> },
   { path: '/placement', element: <PlacementPage /> },

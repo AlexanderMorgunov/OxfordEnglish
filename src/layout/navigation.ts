@@ -62,6 +62,7 @@ export function navigationContext(
   if (pathname === '/') return new URLSearchParams(search).has('unit') ? '/courses' : '/';
   if (
     pathname === '/syllabus' ||
+    pathname === '/courses/telephoning' ||
     pathname === '/placement' ||
     pathname.startsWith('/course/')
   )

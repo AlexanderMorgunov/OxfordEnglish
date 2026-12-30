@@ -344,7 +344,8 @@ const documents: Record<string, [string, string]> = {
 
 function definitionFor(path: string): TourDefinition | null {
   let key = path.split('/')[1] || 'today';
-  if (/^\/course\/[^/]+\/day\//.test(path)) key = 'lesson';
+  if (path === '/courses/telephoning') key = 'syllabus';
+  else if (/^\/course\/[^/]+\/day\//.test(path)) key = 'lesson';
   else if (/^\/library\/(?!catalog\/?$)[^/]+/.test(path)) key = 'reader';
   else if (key === 'library') key = 'library';
   else if (path === '/vocabulary/text') key = 'text';

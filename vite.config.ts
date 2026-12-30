@@ -8,6 +8,9 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { configDefaults, defineConfig } from 'vitest/config';
+import { loadSeoData } from './scripts/seo-metadata.mjs';
+
+const seoPages = loadSeoData(fileURLToPath(new URL('.', import.meta.url))).pages;
 
 const pkg = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
@@ -50,6 +53,7 @@ export default defineConfig(({ mode, command }) => {
   define: {
     __AI_CALL_LOCAL_PILOT__: JSON.stringify(pilot),
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __SEO_PAGES__: JSON.stringify(seoPages),
     __APP_BUILD__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
@@ -99,7 +103,7 @@ export default defineConfig(({ mode, command }) => {
         globPatterns: ['**/*.{js,css,html,woff2,svg,png}'],
         // `rustore-probe.html` is a throwaway diagnostic opened by hand on one phone. Precaching it
         // would push it onto every user's device, which is how an unlinked page stops being unlinked.
-        globIgnores: ['**/packs/**', '**/onboarding/**', 'rustore-probe.html'],
+        globIgnores: ['**/packs/**', '**/onboarding/**', '**/seo/**', 'rustore-probe.html'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/packs\//],
         cleanupOutdatedCaches: true,

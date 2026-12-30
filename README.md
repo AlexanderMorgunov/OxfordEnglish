@@ -566,12 +566,18 @@ npm run build && bash scripts/deploy-yc.sh
   CNAMEs in Cloudflare) covering all four hosts. Renewal is unaffected by HTTP redirects.
 - **`.online` → `.ru`:** in-app migration code remains for old clients; a server 301 bypasses it.
   Do not treat the remaining migration hook as evidence that the redirect is still deferred.
-- **SEO:** `scripts/build-seo.mjs` emits route-specific HTML, grammar articles, catalog pages,
-  canonicals, JSON-LD, and `dist/sitemap.xml`. `robots.txt` explicitly allows the public
-  pack's `grammar.json` so crawlers can also render the SPA. Both `.ru` and `.online` were verified in **Yandex.Webmaster** and
-  **Google Search Console** (DNS TXT — keep those records). Deep routes answer **200** via the deploy
-  route-aliases.
-
+- **SEO:** `src/seo/pages.json` is the public-route metadata inventory, and `src/seo/public-catalog.json`
+  describes the published specialist course and approved public game. `scripts/seo-metadata.mjs` combines
+  these with the public grammar and book catalog. Vite embeds the same metadata for client-side navigation.
+  `scripts/build-seo.mjs` emits route-specific HTML, JSON-LD, `dist/sitemap.xml`, and `dist/seo-aliases.txt`.
+  `scripts/verify-seo.mjs` checks consistency during the build. Add a published course/game's marketing
+  metadata and body when releasing it; keep the player, account and other app-state routes noindex.
+  The canonical specialist URL is `/courses/telephoning`; `/syllabus?course=telephoning` redirects in the
+  application with tracking parameters preserved. `robots.txt` allows the public general course JSON
+  required for rendering, including grammar, while the specialist bundle remains in protected storage.
+  The deployment uploads every generated alias before the sitemap. Both `.ru` and `.online` were verified
+  in **Yandex.Webmaster** and **Google Search Console** (DNS TXT — keep those records). Check actual indexing
+  and crawl results in these services after a web release.
 ## Configuration (env vars)
 
 For local web development and `vite preview`, an absolute `VITE_API_BASE` is

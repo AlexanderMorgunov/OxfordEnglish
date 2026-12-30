@@ -22,6 +22,7 @@ import { isCapturePath } from '@/features/capture/links';
 import { SOCIAL_CHANNELS } from '@/features/community/channels';
 import { SocialLink } from '@/features/community/SocialLink';
 import { connectGameAvailability } from '@/features/games/availability';
+import { useRouteSeo } from '@/seo/route-seo';
 import { ProductAnnouncements } from '@/features/announcements/ProductAnnouncements';
 import './site-footer.css';
 
@@ -41,6 +42,7 @@ function AppLayoutContent() {
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   useEffect(connectGameAvailability, []);
+  useRouteSeo();
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   useEffect(() => {
     metricaHit(location.pathname);
@@ -85,7 +87,7 @@ function AppLayoutContent() {
       <ContextualOnboarding />
       <BackToTop key={location.pathname} pathname={location.pathname} mainRef={mainRef} />
       {/* New paths open at the top; returning to a seen path restores its scroll. */}
-      <ScrollRestoration getKey={(location) => location.pathname === '/' || location.pathname === '/syllabus' ? location.pathname + location.search : location.pathname.startsWith('/grammar') || location.pathname === '/progress' || location.pathname === '/about' ? location.key : location.pathname} />
+      <ScrollRestoration getKey={(location) => location.pathname === '/' || location.pathname === '/syllabus' || location.pathname === '/courses/telephoning' ? location.pathname + location.search : location.pathname.startsWith('/grammar') || location.pathname === '/progress' || location.pathname === '/about' ? location.key : location.pathname} />
     </div>
   );
 }

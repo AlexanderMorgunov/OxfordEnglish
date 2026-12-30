@@ -1,37 +1,24 @@
-/**
- * robots.txt and the loader have to agree, and nothing in the type system makes them.
- *
- * /grammar and its 48 topic pages are indexable and render from exactly one pack file. While robots.txt
- * blocked it, Googlebot's renderer could not fetch it and indexed every one of those pages as "article
- * not found". Renaming or moving the file without touching robots.txt would restore that silently —
- * the app would keep working for humans and break only for crawlers, where nobody looks.
- */
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { GRAMMAR_URL, PUBLIC_PACK_BASE } from './loader';
 
-const robots = readFileSync('public/robots.txt', 'utf8');
-const lines = robots
-  .split('\n')
-  .map((l) => l.trim())
-  .filter((l) => l && !l.startsWith('#'));
+const rules = readFileSync('public/robots.txt', 'utf8').split('\n')
+  .map(line => line.trim()).filter(line => /^(Allow|Disallow):/.test(line));
 
-test('the pack is closed to crawlers', () => {
-  expect(lines).toContain(`Disallow: ${PUBLIC_PACK_BASE.split('/').slice(0, 2).join('/')}/`);
+function allowed(path: string) {
+  const matches = rules.flatMap(rule => {
+    const [type, pattern] = rule.split(': ', 2);
+    if (!pattern) return [];
+    const expression = pattern.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+    return new RegExp(`^${expression}`).test(path) ? [{ allow: type === 'Allow', length: pattern.length }] : [];
+  }).sort((a, b) => b.length - a.length || Number(b.allow) - Number(a.allow));
+  return matches[0]?.allow ?? true;
+}
+
+test('public render resources are crawlable for the grammar and both general-course pages', () => {
+  for (const path of [GRAMMAR_URL, `${PUBLIC_PACK_BASE}/manifest.json`, `${PUBLIC_PACK_BASE}/course.json`, `${PUBLIC_PACK_BASE}/days/a1.u01.d01.json`]) expect(allowed(path), path).toBe(true);
 });
 
-test('the grammar reference is opened by name', () => {
-  expect(lines).toContain(`Allow: ${GRAMMAR_URL}`);
-});
-
-test('the rule that opens it is the more specific one, so it wins', () => {
-  const allow = lines.find((l) => l.startsWith('Allow: /packs/'))?.slice('Allow: '.length) ?? '';
-  const disallow = lines.find((l) => l.startsWith('Disallow: /packs'))?.slice('Disallow: '.length) ?? '';
-  expect(allow.startsWith(disallow)).toBe(true);
-  expect(allow.length).toBeGreaterThan(disallow.length);
-});
-
-test('opening it did not open the learning days or the media', () => {
-  const opened = lines.filter((l) => l.startsWith('Allow: /packs/'));
-  expect(opened).toEqual([`Allow: ${GRAMMAR_URL}`]);
+test('private packs and course media stay excluded from crawlers', () => {
+  for (const path of ['/packs/english-for-telephoning/bundle.json', '/packs/english-for-telephoning/days/tel-01.d01.json', `${PUBLIC_PACK_BASE}/media/a.mp3`, `${PUBLIC_PACK_BASE}/days/a.png`, '/packs/byoc/course.json']) expect(allowed(path), path).toBe(false);
 });

@@ -7,6 +7,7 @@ declare module '*.css';
 declare const __APP_VERSION__: string;
 declare const __AI_CALL_LOCAL_PILOT__: boolean;
 declare const __APP_BUILD__: string;
+declare const __SEO_PAGES__: Record<string, { title: string; desc: string; index: boolean; url: string; image: string; ldjson?: Record<string, unknown> }>;
 
 /** Build-time env (from a gitignored `.env`, or the host's build settings). Never committed. */
 interface ImportMetaEnv {
