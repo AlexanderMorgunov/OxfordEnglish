@@ -6,6 +6,7 @@ import { useContentStore, useTelephoningStore } from '@/content/store';
 import { useTelephoningAvailability } from '@/features/games/availability';
 import type * as Availability from '@/features/games/availability';
 import type * as PrivateTelephoning from '@/content/private-telephoning';
+import { loadTelephoningMedia } from '@/content/private-telephoning';
 import { useLearner } from '@/features/learner/store';
 import { courseAttempt, courseDay, coursePack, courseUnit } from '@/test/courseFixture';
 import { DashboardPage } from '@/pages/DashboardPage';
@@ -29,6 +30,7 @@ vi.mock('@/features/games/availability', async importOriginal => {
 vi.mock('@/content/private-telephoning', async importOriginal => ({
   ...await importOriginal<typeof PrivateTelephoning>(),
   loadTelephoningMediaPaths: vi.fn(async () => ({})),
+  loadTelephoningMedia: vi.fn(async () => ({})),
 }));
 
 const general = coursePack();
@@ -37,6 +39,12 @@ const specialist = coursePack([courseUnit('tel-01', [
 ])]);
 specialist.manifest.id = TELEPHONING_PACK_ID;
 specialist.course.id = TELEPHONING_PACK_ID;
+
+const practice = specialist.days.get('tel-01.d01')!.sections[0];
+if (practice?.type === 'practice') practice.exercises.push({
+  id: 'tel-01.d01.draft', type: 'gap-fill', instruction: { en: 'Complete the sentence.' },
+  tags: [], prompt: 'Can you ___ me?', answers: ['hear'],
+});
 
 const progress = {
   status: 'ready' as const,
@@ -65,6 +73,7 @@ function card(title: string) {
 }
 
 beforeEach(() => {
+  vi.mocked(loadTelephoningMedia).mockClear();
   useCourseNavigation.getState().reset();
   useLearner.setState({ level: null, placementDone: true, recommendedUnitId: 'intro' });
   useContentStore.setState({ pack: general, status: 'ready', error: null, load: vi.fn(async () => undefined) });
@@ -133,4 +142,42 @@ test('an unfinished course with several partial days offers a choice rather than
   expect(within(choices).getByRole('link', { name: /Day a/ })).toHaveAttribute('href', '/course/intro/day/a');
   expect(within(choices).getByRole('link', { name: /Day c/ })).toHaveAttribute('href', '/course/next/day/c');
   expect(useCourseNavigation.getState().work).toBeNull();
+});
+
+
+test('a lesson keeps the same input and signed media through a temporary access suspension', async () => {
+  allow();
+  render(<App start="/course/tel-01/day/tel-01.d01" />);
+  const answer = await screen.findByRole('textbox');
+  fireEvent.change(answer, { target: { value: 'hea' } });
+  const epoch = useTelephoningAvailability.getState().epoch;
+  expect(loadTelephoningMedia).toHaveBeenCalledTimes(1);
+  act(() => useTelephoningAvailability.setState({ access: 'suspended' }));
+  expect(screen.getByText('Checking course access…')).toBeInTheDocument();
+  expect(answer.closest('[inert]')).toHaveClass('invisible');
+  expect(useTelephoningStore.getState().pack).toBe(specialist);
+  act(() => useTelephoningAvailability.setState({ access: 'allowed' }));
+  expect(screen.getByRole('textbox')).toBe(answer);
+  expect(answer).toHaveValue('hea');
+  expect(answer.closest('[inert]')).toBeNull();
+  expect(loadTelephoningMedia).toHaveBeenCalledTimes(1);
+  act(() => useTelephoningAvailability.setState({ access: 'denied', epoch: epoch + 1 }));
+  expect(answer).not.toBeInTheDocument();
+  expect(useTelephoningStore.getState().pack).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Course unavailable' })).toBeInTheDocument();
+});
+
+test('a suspended permission cannot open a new protected lesson or survive an account change', async () => {
+  allow();
+  const epoch = useTelephoningAvailability.getState().epoch;
+  useTelephoningAvailability.setState({ access: 'suspended' });
+  render(<App start="/course/tel-01/day/tel-01.d01" />);
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(loadTelephoningMedia).not.toHaveBeenCalled();
+  act(() => useTelephoningAvailability.setState({ access: 'allowed' }));
+  const answer = await screen.findByRole('textbox');
+  act(() => useTelephoningAvailability.setState({ access: 'loading', epoch: epoch + 1 }));
+  expect(answer).not.toBeInTheDocument();
+  expect(useTelephoningStore.getState().pack).toBeNull();
+  expect(screen.getByText('Checking access…')).toBeInTheDocument();
 });

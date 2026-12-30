@@ -1,14 +1,31 @@
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useTelephoningAllowed, useTelephoningAvailability, refreshGameAvailability } from '@/features/games/availability';
 import { useUiLang } from '@/features/i18n/uiLang';
 import { Button } from '@/shared/ui';
 
 export function TelephoningGate({ children }: { children: ReactNode }) {
+  const { pathname, search } = useLocation();
+  const epoch = useTelephoningAvailability(state => state.epoch);
+  return <CourseAccess key={`${epoch}:${pathname}${search}`}>{children}</CourseAccess>;
+}
+
+function CourseAccess({ children }: { children: ReactNode }) {
   const allowed = useTelephoningAllowed();
   const access = useTelephoningAvailability(state => state.access);
   const ru = useUiLang(state => state.lang === 'ru');
-  if (allowed) return children;
+  const [entered, setEntered] = useState(allowed);
+  if (allowed && !entered) setEntered(true);
+  const suspended = entered && !allowed && (access === 'suspended' || access === 'allowed');
+  if (allowed || suspended) return <>
+    <div inert={suspended} aria-hidden={suspended || undefined} className={suspended ? 'invisible' : undefined}>
+      {children}
+    </div>
+    {suspended && <div role="status" className="fixed inset-x-4 top-20 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-md border border-line bg-surface p-3 shadow-lg">
+      <span>{ru ? 'Проверяем доступ к курсу…' : 'Checking course access…'}</span>
+      <Button onClick={() => void refreshGameAvailability()}>{ru ? 'Повторить' : 'Retry'}</Button>
+    </div>}
+  </>;
   if (access === 'loading') return <p role="status">{ru ? 'Проверяем доступ…' : 'Checking access…'}</p>;
   const denied = access === 'denied' || access === 'session-changed';
   return <section className="course-page">

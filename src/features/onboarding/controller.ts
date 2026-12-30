@@ -85,6 +85,7 @@ export class ContextualTour {
         attributes: true,
         attributeFilter: [
           'hidden',
+          'aria-hidden',
           'open',
           'disabled',
           'data-onboarding-ready',
@@ -181,7 +182,8 @@ export class ContextualTour {
       this.instance &&
       this.step &&
       (!this.step.element.isConnected ||
-        !this.step.element.getClientRects().length)
+        !this.step.element.getClientRects().length ||
+        this.step.element.closest('[aria-hidden=true]'))
     ) {
       this.close(false, true);
       this.announce(
