@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { PackMediaBase } from '@/content/media-base';
 import { useOfflineCallAudio } from '@/features/listen/useOfflineCallAudio';
@@ -23,7 +23,7 @@ import type { LoadedPack } from '@/content/loader';
 import type { PhraseGuideSection, Section } from '@/content/schema';
 import { useCourseNavigation } from '@/features/course/navigation';
 import { captureDataScope, getDataScopeRevision, subscribeDataScope } from '@/features/account/dataScope';
-import { localTelephoningPreview } from '@/features/games/availability';
+import { localTelephoningPreview, useTelephoningAllowed } from '@/features/games/availability';
 import { TelephoningGate } from '@/features/course/TelephoningGate';
 import { loadTelephoningMedia } from '@/content/private-telephoning';
 
@@ -114,32 +114,37 @@ export function DayPage() {
 function PrivateTelephoningDay() {
   const { dayId, unitId } = useParams();
   const { pack, status, load } = useTelephoningStore();
+  const allowed = useTelephoningAllowed();
   const day = pack?.units.find(unit => unit.id === unitId)?.days.find(item => item.id === dayId);
   const ru = useUiLang(s => s.lang === 'ru');
   const [media, setMedia] = useState<Record<string, string> | null>(null);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => { void load(); }, [load]);
+  const refreshAt = useRef<number | null>(null);
+  useEffect(() => { if (allowed) void load(); }, [allowed, load]);
   useEffect(() => {
-    if (!day) return;
+    if (!day || !allowed) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let loaded = false;
+
     const refresh = () => {
       void loadTelephoningMedia(day, controller.signal).then(urls => {
         if (controller.signal.aborted) return;
-        loaded = true;
+        refreshAt.current = Date.now() + 40 * 60_000;
+        setFailed(false);
         setMedia(urls);
         timer = setTimeout(refresh, 40 * 60_000);
       }, () => {
         if (controller.signal.aborted) return;
-        if (loaded) timer = setTimeout(refresh, 60_000);
+        if (refreshAt.current !== null) timer = setTimeout(refresh, 60_000);
         else setFailed(true);
       });
     };
-    refresh();
+    const remaining = (refreshAt.current ?? 0) - Date.now();
+    if (remaining > 0) timer = setTimeout(refresh, remaining);
+    else refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [day, retry]);
+  }, [day, retry, allowed]);
   if (status === 'error') return <ContentLoadError retry={load} />;
   if (status === 'ready' && !day) return <PageStub eyebrow="404" title={ru ? 'День не найден' : 'Day not found'} />;
   if (failed) return <ContentLoadError retry={async () => { setFailed(false); setRetry(n => n + 1); }} />;

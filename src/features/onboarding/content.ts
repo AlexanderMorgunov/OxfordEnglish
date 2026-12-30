@@ -425,7 +425,7 @@ export function resolveSteps(
     const element = [...doc.querySelectorAll<HTMLElement>(item.selector)].find(
       (node) =>
         node.getClientRects().length &&
-        !node.closest('[hidden],dialog:not([open])') &&
+        !node.closest('[hidden],[aria-hidden=true],dialog:not([open])') &&
         (!item.text || node.textContent?.trim() === item.text)
     );
     return element ? [{ ...item, element }] : [];

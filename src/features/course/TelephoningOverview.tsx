@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, PixelImage } from '@/shared/ui';
 import { ContentLoadError } from '@/content/ContentLoadError';
 import { useTelephoningStore } from '@/content/store';
+import { useTelephoningAllowed } from '@/features/games/availability';
 import { useUiLang, tr } from '@/features/i18n/uiLang';
 import { dayExerciseIds, requiredRoleCalls, roleCallId, solvedExerciseIds } from '@/features/progress/completion';
 import { BackToReader } from '@/features/reader/BackToReader';
@@ -22,6 +23,7 @@ export function TelephoningOverview() {
   const lang = useUiLang(state => state.lang);
   const ru = lang === 'ru';
   const { pack, status, load } = useTelephoningStore();
+  const allowed = useTelephoningAllowed();
   const progress = useCourseProgress();
   const root = useRef<HTMLElement>(null);
   const navigate = useNavigate();
@@ -43,7 +45,7 @@ export function TelephoningOverview() {
   const course = telephoningCourseInfo(pack, model, status, load);
   const topicArt = useTelephoningTopicArt(!!pack && status === 'ready');
   useCompleteAnnouncementVisit(telephoningAnnouncement, status === 'ready' && !!pack);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (allowed) void load(); }, [allowed, load]);
   useLayoutEffect(() => { if (pack) useCourseNavigation.getState().prepare(pack.manifest.id); }, [pack]);
   useEffect(() => {
     if (!ready) return;
