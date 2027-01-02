@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { useCourseFiles } from '@/content/course-files';
 import { useAccount } from '@/features/account/store';
 import {
   connectGameAvailability,
@@ -160,4 +161,57 @@ it('keeps Telephoning independent of games, revokes it and does not inherit acce
   expect(telephoningAccessAllowed()).toBe(false);
   await refreshGameAvailability();
   expect(useTelephoningAvailability.getState().access).toBe('denied');
+});
+
+it('keeps completed Android courses offline indefinitely for the same owner until revoked', async () => {
+  platform.native = true;
+  vi.useFakeTimers();
+  const online = () => Response.json({
+    version: 1, validForMs: 30000,
+    features: {
+      games_catalog: { allowed: true, androidAllowed: true, revision: 1 },
+      telephoning_course: { allowed: true, androidAllowed: true, revision: 1 },
+    },
+  });
+  const request = vi.fn().mockRejectedValue(new TypeError('offline')).mockResolvedValueOnce(online());
+  vi.stubGlobal('fetch', request);
+  dispose = connectGameAvailability();
+  await refreshGameAvailability();
+  dispose();
+  dispose = connectGameAvailability();
+  await refreshGameAvailability();
+  expect(gameAccessAllowed()).toBe(false);
+  expect(telephoningAccessAllowed()).toBe(false);
+  useCourseFiles.setState({ phase: 'ready' });
+  expect(telephoningAccessAllowed()).toBe(true);
+  useAccount.setState({ status: 'authenticated', accountId: 'another' });
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(false);
+  useAccount.setState({ status: 'anonymous', accountId: null });
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(true);
+  vi.setSystemTime(Date.now() + 8 * 86400000);
+  expect(telephoningAccessAllowed()).toBe(true);
+  dispose();
+  vi.setSystemTime(Date.now() + 365 * 86400000);
+  dispose = connectGameAvailability();
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(true);
+  expect(gameAccessAllowed()).toBe(false);
+  useCourseFiles.setState({ phase: 'paused' });
+  expect(telephoningAccessAllowed()).toBe(false);
+  useCourseFiles.setState({ phase: 'ready' });
+  expect(telephoningAccessAllowed()).toBe(true);
+  request.mockResolvedValueOnce(online());
+  window.dispatchEvent(new Event('dayenglish-network-online'));
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(true);
+  request.mockResolvedValueOnce(response(false));
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(false);
+  dispose();
+  dispose = connectGameAvailability();
+  await refreshGameAvailability();
+  expect(telephoningAccessAllowed()).toBe(false);
+  useCourseFiles.setState({ phase: 'checking' });
 });

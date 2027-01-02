@@ -1,3 +1,4 @@
+import { pauseFiles, useCourseFiles } from './course-files';
 import { create } from 'zustand';
 import { loadPublicPack, type LoadedPack } from './loader';
 import { localTelephoningPreview, useTelephoningAvailability } from '@/features/games/availability';
@@ -40,6 +41,10 @@ function createPackStore(loader: (signal: AbortSignal) => Promise<LoadedPack>) {
 export const useContentStore = createPackStore(() => loadPublicPack());
 export const TELEPHONING_BASE = '/packs/english-for-telephoning';
 export const useTelephoningStore = createPackStore(signal => localTelephoningPreview ? loadPublicPack(TELEPHONING_BASE) : loadPrivateTelephoningPack(signal));
+useCourseFiles.subscribe((state, previous) => {
+  if (previous.phase === 'ready' && state.phase !== 'ready') useTelephoningStore.getState().reset();
+});
 useTelephoningAvailability.subscribe((state, previous) => {
+  if (state.access === 'denied' || state.access === 'session-changed') pauseFiles();
   if (!localTelephoningPreview && (state.epoch !== previous.epoch || state.access === 'denied' || state.access === 'session-changed')) useTelephoningStore.getState().reset();
 });

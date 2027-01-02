@@ -41,6 +41,7 @@ export function TelephoningOverview() {
   const progress = useCourseProgress();
   const root = useRef<HTMLElement>(null);
   const navigate = useNavigate();
+  const start = useSearchParams()[0].get('start') === '1';
   const fromReader = useSearchParams()[0].get('from') === 'reader';
   const work = useCourseNavigation(s => s.workByPack[TELEPHONING_PACK_ID] ?? null);
   const activePackId = useCourseNavigation(s => s.activePackId);
@@ -56,6 +57,11 @@ export function TelephoningOverview() {
   const initialTopic = candidate?.unit.id ?? model?.groups[0]?.units[0]?.id;
   const open = expanded ?? (initialLevel ? [initialLevel] : []);
   const topics = expandedTopics ?? (initialTopic ? [initialTopic] : []);
+  useEffect(() => {
+    if (allowed && start && progress.status === 'ready' && candidate && !model?.allDone) {
+      void navigate(lessonHref(candidate, fromReader), { replace: true });
+    }
+  }, [allowed, start, progress.status, candidate, model?.allDone, navigate, fromReader]);
   const course = telephoningCourseInfo(pack, model, status, load);
   const topicArt = useTelephoningTopicArt(!!pack && status === 'ready');
   useCompleteAnnouncementVisit(telephoningAnnouncement, status === 'ready' && !!pack);

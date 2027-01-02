@@ -30,7 +30,7 @@ const request = (path: string, token?: string, body?: object) => app.request('/v
 const edit = (expectedRevision: number, mode: 'off' | 'testing', ids: string[]) => request('/admin/features/' + TELEPHONING_FEATURE, admin, { expectedRevision, mode, testAccountIds: ids });
 const media = { paths: ['media/audio/tel-25.d01-call-abcdef.mp3', 'media/audio/call-ring-dd70bed23391.wav', 'media/images/leo-14737ebc.png'] };
 async function denied(token?: string) {
-  for (const response of [await request('/telephoning/pack', token), await request('/telephoning/media', token, media), await request('/ai-call/start', token, { scenarioId: 'leo-train', extraGoals: [] })]) {
+  for (const response of [await request('/telephoning/updates', token), await request('/telephoning/pack', token), await request('/telephoning/media', token, media), await request('/ai-call/start', token, { scenarioId: 'leo-train', extraGoals: [] })]) {
     assert.equal(response.status, 403);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.deepEqual(await response.json(), { error: { code: 'feature_unavailable' } });
@@ -46,6 +46,9 @@ const snapshot = await features.json() as { features: Record<string, { allowed: 
 assert.equal(snapshot.features[TELEPHONING_FEATURE]?.allowed, true);
 assert.equal(snapshot.features[GAME_FEATURE]?.allowed, false);
 assert.ok(!JSON.stringify(snapshot).includes(owner));
+const updates = await request('/telephoning/updates', ownerToken);
+assert.equal(updates.status, 200);
+assert.ok(new URL((await updates.json() as { url: string }).url).pathname.endsWith('/english-for-telephoning/updates.json'));
 const bundle = await request('/telephoning/pack', ownerToken);
 assert.equal(bundle.status, 200);
 const packUrl = new URL((await bundle.json() as { url: string }).url);

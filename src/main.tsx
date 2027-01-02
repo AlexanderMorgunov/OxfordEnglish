@@ -19,6 +19,8 @@ import { captureAttribution } from '@/features/analytics/attribution';
 import { initPwaInstall } from '@/features/pwa/install';
 import { initAppUpdate } from '@/features/pwa/update';
 import { initFeedback } from '@/features/feedback/service';
+import { initUpdates } from '@/content/course-updates';
+import { connectCourseFiles } from '@/content/course-files';
 import { initSync } from '@/features/sync/run';
 import { isMirrorHost, migrateThenRedirect } from '@/features/migration/sender';
 import {
@@ -59,5 +61,9 @@ if (isMirrorHost() && !stayOnMirror) {
     );
   void connectCaptureLinks((path) => router.navigate(path))
     .catch(() => {})
-    .finally(render);
+    .finally(async () => {
+      await initUpdates().catch(() => undefined);
+      connectCourseFiles();
+      render();
+    });
 }

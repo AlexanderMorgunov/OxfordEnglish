@@ -1,3 +1,8 @@
+import { useCourseFiles } from '@/content/course-files';
+import { usesCourseDownloads } from '@/features/games/availability';
+import { CourseUpdates } from './CourseUpdates';
+import { CourseDownload } from './CourseDownload';
+import { useCourseNavigation } from './navigation';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, PixelImage } from '@/shared/ui';
@@ -76,16 +81,27 @@ export function CourseCatalogueCard({ course, lang, current, progressKnown, from
   course: LearningCourse; lang: UiLang; current: boolean; progressKnown: boolean; fromReader: boolean;
 }) {
   const ru = lang === 'ru';
-  return <article className="learning-card learning-catalogue-card">
+  const native = usesCourseDownloads();
+  const installed = useCourseFiles(s => s.phase === 'ready');
+  const downloadable = native && course.specialist;
+  return <article className="learning-card learning-catalogue-card" data-current={current}>
     <CourseIdentity course={course} lang={lang} current={current} heading="h3" />
     <div className="learning-catalogue-copy">
-      <p>{course.description[lang]}</p>
+      {!current && <p>{course.description[lang]}</p>}
+      {native && !course.specialist && <span className="learning-current">{ru ? 'В приложении' : 'Included'}</span>}
+      {downloadable && installed && <CourseDownload manage />}
+      {native && (!downloadable || installed) && <CourseUpdates specialist={course.specialist} />}
       {course.status === 'error' ? <ContentLoadError retry={course.load} /> :
         <CourseMeter course={course} lang={lang} progressKnown={progressKnown} />}
     </div>
     <div className="learning-actions">
-      <CourseResumeAction course={course} lang={lang} progressKnown={progressKnown} short fromReader={fromReader} />
-      <Link className="course-button" data-course-focus={`program:${course.id}`} to={programHref(course, fromReader)}>{ru ? 'Программа курса' : 'Course programme'}</Link>
+      {downloadable && !installed && <CourseDownload manage />}
+      {!native && course.specialist && !course.model && course.status !== 'error' ?
+        <Link className="course-button course-primary" to={programHref(course, fromReader) + (fromReader ? '&start=1' : '?start=1')}>{ru ? 'Начать курс' : 'Start course'}</Link> :
+        native && !current && (!downloadable || installed) ?
+        <Button className="course-button course-primary" onClick={() => useCourseNavigation.getState().activateCourse(course.id)}>{ru ? 'Сделать текущим' : 'Set as current'}</Button> :
+        <CourseResumeAction course={course} lang={lang} progressKnown={progressKnown} short fromReader={fromReader} />}
+      <Link className="course-button" data-course-focus={`program:${course.id}`} to={programHref(course, fromReader)}>{ru ? native ? 'Программа' : 'Программа курса' : 'Course programme'}</Link>
     </div>
   </article>;
 }

@@ -1,3 +1,5 @@
+import { courseOwner, installFiles, readFile } from './course-files';
+import { isNativePlatform } from '@/shared/lib/platform';
 import { z } from 'zod';
 import { API_BASE } from '@/features/account/config';
 import { captureAccountSessionOwner, useAccount } from '@/features/account/store';
@@ -37,13 +39,18 @@ async function privateRequest(path: string, signal: AbortSignal, body?: object) 
   return data;
 }
 
-export async function loadPrivateTelephoningPack(signal: AbortSignal): Promise<LoadedPack> {
+export async function fetchBundle(signal: AbortSignal, endpoint: 'pack' | 'updates' = 'pack') {
   const ownsSession = captureAccountSessionOwner();
-  const { url } = z.object({ url: SecureUrl }).parse(await privateRequest('pack', signal));
+  const { url } = z.object({ url: SecureUrl }).parse(await privateRequest(endpoint, signal));
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]), cache: 'no-store', credentials: 'omit' });
   if (!response.ok) throw new Error('Course content unavailable');
-  const bundle = Bundle.parse(await response.json());
+  const data = await response.blob();
   await ensureAccess(ownsSession, signal);
+  return data;
+}
+
+export async function parseBundle(data: Blob): Promise<LoadedPack> {
+  const bundle = Bundle.parse(JSON.parse(await data.text()));
   if (bundle.course.id !== 'english-for-telephoning' || bundle.manifest.id !== 'english-for-telephoning') throw new Error('Unexpected course pack');
   const days = new Map(bundle.days.map(day => [day.id, day]));
   const units = bundle.course.units.map(unit => ({ ...unit, days: unit.dayIds.map(id => {
@@ -52,6 +59,27 @@ export async function loadPrivateTelephoningPack(signal: AbortSignal): Promise<L
     return day;
   }) }));
   return { manifest: bundle.manifest, course: bundle.course, units, days, grammar: [] };
+}
+
+export async function loadPrivateTelephoningPack(signal: AbortSignal): Promise<LoadedPack> {
+  const owns = captureAccountSessionOwner();
+  const data = isNativePlatform() ? await readFile('bundle', courseOwner(), signal) : await fetchBundle(signal);
+  const pack = await parseBundle(data);
+  await ensureAccess(owns, signal);
+  return pack;
+}
+
+export function downloadTelephoning() {
+  const owns = captureAccountSessionOwner();
+  return installFiles({
+    allowed: () => owns() && telephoningAccessAllowed(),
+    bundle: async signal => {
+      const data = await fetchBundle(signal);
+      const pack = await parseBundle(data);
+      return { data, version: pack.manifest.version, paths: [...pack.days.values()].flatMap(telephoningMediaPaths) };
+    },
+    urls: signedMedia,
+  });
 }
 
 export function telephoningMediaPaths(day: LessonDay): string[] {
@@ -65,11 +93,22 @@ export function telephoningMediaPaths(day: LessonDay): string[] {
   return [...paths];
 }
 
-export async function loadTelephoningMediaPaths(paths: string[], signal: AbortSignal): Promise<Record<string, string>> {
+export async function signedMedia(paths: string[], signal: AbortSignal): Promise<Record<string, string>> {
   if (!paths.length) return {};
   const { urls } = MediaUrls.parse(await privateRequest('media', signal, { paths }));
   if (paths.some(path => !urls[path])) throw new Error('Missing course media');
   return urls;
+}
+
+export async function loadTelephoningMediaPaths(paths: string[], signal: AbortSignal): Promise<Record<string, string>> {
+  if (!isNativePlatform()) return signedMedia(paths, signal);
+  const owns = captureAccountSessionOwner();
+  const owner = courseOwner();
+  const files = await Promise.all(paths.map(path => readFile(path, owner, signal)));
+  await ensureAccess(owns, signal);
+  const urls = files.map(file => URL.createObjectURL(file));
+  signal.addEventListener('abort', () => urls.forEach(url => URL.revokeObjectURL(url)), { once: true });
+  return Object.fromEntries(urls.map((url, index) => [paths[index], url]));
 }
 
 export function loadTelephoningMedia(day: LessonDay, signal: AbortSignal): Promise<Record<string, string>> {

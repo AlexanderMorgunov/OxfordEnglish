@@ -1,3 +1,4 @@
+import { writeUpdateIndex } from './course-update-index.ts';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { CourseIndex, Day, PackManifest } from '../src/content/schema';
@@ -53,4 +54,5 @@ for (const path of paths) {
 }
 mkdirSync(output, { recursive: true });
 writeFileSync(join(output, 'bundle.json'), JSON.stringify({ manifest, course, days }));
+writeUpdateIndex(output, ['bundle.json', ...paths], manifest);
 console.log(`Private Telephoning release: ${days.length} days, ${paths.size} media files, ${output}`);

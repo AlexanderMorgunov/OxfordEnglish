@@ -539,3 +539,47 @@
     flex: 1 1 8rem;
   }
 }
+
+.course-download, .course-preview, .course-filters {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  margin-block: .75rem;
+}
+.course-preview { margin-top: 1rem; }
+.course-preview ul { padding-left: 1.25rem; list-style: disc; }
+.course-download progress { width: 100%; height: .65rem; accent-color: var(--color-teal); }
+.course-download .learning-current { justify-self: start; }
+.course-download .learning-text-button { justify-self: start; text-align: start; }
+.course-filters input {
+  min-width: 0;
+  min-height: 44px;
+  padding: .6rem .9rem;
+  border: 1px solid var(--color-control);
+  border-radius: .75rem;
+  background: var(--color-surface);
+}
+.course-filters .course-button[aria-pressed=true], .learning-catalogue-card[data-current=true] {
+  border-color: var(--color-teal);
+  background: color-mix(in srgb, var(--color-teal) 9%, var(--color-surface));
+}
+.course-filters .learning-actions { flex-wrap: wrap; gap: .4rem; }
+.course-filters .course-button { font-size: .875rem; padding-inline: .65rem; }
+@media (min-width: 801px) {
+  .course-filters { grid-template-columns: minmax(12rem, 1fr) auto; align-items: center; }
+  .course-download { max-width: 24rem; }
+}
+@media (max-width: 800px) {
+  .learning-catalogue-card .learning-catalogue-copy { grid-column: 1 / -1; }
+}
+.learning-catalogue-card .learning-actions > .course-download {
+  margin: 0;
+  width: 100%;
+  max-width: 20rem;
+}
+.learning-catalogue-card .learning-actions:has(.course-download) { max-width: 19rem; }
+@media (max-width: 800px) {
+  .learning-catalogue-card .learning-actions:has(.course-download) { max-width: none; }
+  .learning-catalogue-card .learning-actions > .course-download { flex: 2 1 9rem; }
+  .learning-catalogue-card .learning-actions > .course-button { flex-basis: 7rem; }
+}
