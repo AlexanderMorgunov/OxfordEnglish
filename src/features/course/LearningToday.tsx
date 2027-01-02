@@ -1,3 +1,4 @@
+import { CourseDownload } from './CourseDownload';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, PixelImage } from '@/shared/ui';
@@ -75,7 +76,7 @@ function ActiveCourse({ course, data, onSwitch, fromReader }: {
       <CourseIdentity course={course} lang={lang} current />
       {courses.length > 1 && <button className="learning-text-button" type="button" aria-haspopup="dialog" onClick={onSwitch}>{ru ? 'Сменить курс' : 'Switch course'}</button>}
     </div>
-    <div className="learning-next">
+    {course.specialist && !data.installed ? <CourseDownload /> : <div className="learning-next">
       {course.status === 'error' ? <ContentLoadError retry={course.load} /> :
         course.status !== 'ready' || progress.status === 'loading' ? <p role="status" className="course-muted">{ru ? 'Загружаем курс и прогресс…' : 'Loading course and progress…'}</p> :
         progress.status === 'error' ? <div role="alert" className="course-notice">
@@ -98,7 +99,7 @@ function ActiveCourse({ course, data, onSwitch, fromReader }: {
         {!course.specialist && !learner.placementDone && !model?.allDone &&
           <Link to="/placement" className="course-button course-quiet">{ru ? 'Определить уровень' : 'Find my starting point'}</Link>}
       </div>
-    </div>
+    </div>}
     <CourseMeter course={course} lang={lang} progressKnown={known} />
   </section>;
 }
@@ -144,7 +145,7 @@ export function LearningToday() {
           <CourseIdentity course={course} lang={lang} heading="h3" />
           {progress.status === 'ready' && course.model && <p className="learning-other-progress">{course.model.done} {ru ? 'из' : 'of'} {course.model.total} {ru ? 'дней пройдено' : 'days complete'}</p>}
           <div className="learning-actions">
-            <Button className="course-button" onClick={() => switchCourse(course)}>{ru ? 'Сделать текущим' : 'Set as current'}</Button>
+            {course.specialist && !data.installed ? <CourseDownload /> : <Button className="course-button" onClick={() => switchCourse(course)}>{ru ? 'Сделать текущим' : 'Set as current'}</Button>}
             <Link className="course-button course-quiet" to={programHref(course, fromReader)}>{ru ? 'Программа' : 'Programme'}</Link>
           </div>
         </article>)}
@@ -156,7 +157,8 @@ export function LearningToday() {
     {picker && active && courses.length > 1 && <CourseDialog title={ru ? 'Сменить курс' : 'Switch course'} closeLabel={ru ? 'Закрыть выбор курса' : 'Close course selection'} onClose={() => setPicker(false)}>
       <p className="course-muted">{ru ? 'Прогресс каждого курса сохраняется.' : 'Progress is saved separately for each course.'}</p>
       <div className="course-partials">
-        {courses.map(course => <button key={course.id} className="course-button learning-picker-item" type="button" aria-pressed={course.id === active.id}
+        {courses.map(course => course.specialist && !data.installed ?
+          <Link key={course.id} to={programHref(course, fromReader)} className="course-button learning-picker-item">{course.title} · {ru ? 'Скачать' : 'Download'}</Link> : <button key={course.id} className="course-button learning-picker-item" type="button" aria-pressed={course.id === active.id}
           onClick={() => switchCourse(course)}>
           <span className="learning-course-art"><PixelImage src={course.artwork} alt="" /></span>
           <span className="min-w-0"><strong className="block">{course.title}</strong><span className="course-muted">{course.level} · {countLabel(course.days, ru, 'day')}</span></span>

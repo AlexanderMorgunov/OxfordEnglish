@@ -1,3 +1,4 @@
+import { courseOwner, useCourseFiles } from '@/content/course-files';
 import { App } from '@capacitor/app';
 import { z } from 'zod';
 import { create } from 'zustand';
@@ -27,6 +28,7 @@ export const useTelephoningAvailability = create<{ access: Access; epoch: number
   access: 'loading', epoch: 0,
 }));
 export const localTelephoningPreview = import.meta.env.DEV && __AI_CALL_LOCAL_PILOT__;
+export const usesCourseDownloads = () => isNativePlatform() && !localTelephoningPreview;
 const availabilityStores = [useGameAvailability, useTelephoningAvailability];
 const currentSession = () => {
   const { accountId, sessionRevision, status } = useAccount.getState();
@@ -38,6 +40,38 @@ let expires: { monotonic: number; wall: number } | undefined;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let pending: { controller: AbortController; task: Promise<void> } | undefined;
 let active = true;
+let hasCourseGrant = false;
+const offlineKey = () => 'dayenglish.course-check.' + courseOwner();
+
+function rememberCourseAccess(allowed: boolean) {
+  if (!usesCourseDownloads()) return;
+  hasCourseGrant = allowed;
+  try {
+    if (allowed) localStorage.setItem(offlineKey(), String(Date.now()));
+    else localStorage.removeItem(offlineKey());
+  } catch {
+    // Keep the server decision for this session if storage is unavailable.
+  }
+}
+
+function restoreCourseAccess() {
+  hasCourseGrant = false;
+  if (!usesCourseDownloads()) return;
+  try {
+    // Existing 1.0.11 installs already store a successful check as a timestamp.
+    const checkedAt = Number(localStorage.getItem(offlineKey()));
+    hasCourseGrant = Number.isSafeInteger(checkedAt) && checkedAt > 0;
+  } catch {
+    hasCourseGrant = false;
+  }
+}
+
+function offlineCourseAllowed() {
+  const access = useTelephoningAvailability.getState().access;
+  return (access === 'suspended' || access === 'error') && usesCourseDownloads() &&
+    session === currentSession() && sessionOwner?.() === true &&
+    hasCourseGrant && useCourseFiles.getState().phase === 'ready';
+}
 
 function clearExpiry() {
   clearTimeout(expiryTimer);
@@ -81,8 +115,9 @@ function accessAllowed(store: typeof useGameAvailability): boolean {
     performance.now() < expires.monotonic && Date.now() < expires.wall;
 }
 export const gameAccessAllowed = () => accessAllowed(useGameAvailability);
-export const telephoningAccessAllowed = () => localTelephoningPreview || accessAllowed(useTelephoningAvailability);
+export const telephoningAccessAllowed = () => localTelephoningPreview || accessAllowed(useTelephoningAvailability) || offlineCourseAllowed();
 export function useTelephoningAllowed(): boolean {
+  useCourseFiles(s => s.phase === 'ready');
   return useTelephoningAvailability(() => telephoningAccessAllowed());
 }
 
@@ -91,6 +126,7 @@ export function refreshGameAvailability(): Promise<void> {
   if (session !== owner) {
     session = owner;
     sessionOwner = captureAccountSessionOwner();
+    restoreCourseAccess();
     reset('loading');
   }
   if (!sessionOwner?.()) {
@@ -101,6 +137,7 @@ export function refreshGameAvailability(): Promise<void> {
   if (!active || document.visibilityState === 'hidden') return Promise.resolve();
   if (pending) return pending.task;
   if (!API_BASE) {
+    rememberCourseAccess(false);
     for (const store of availabilityStores) setDecision(store, 'denied');
     return Promise.resolve();
   }
@@ -121,7 +158,8 @@ export function refreshGameAvailability(): Promise<void> {
         headers: token ? { authorization: `Bearer ${token}` } : {},
       });
       if (!current()) return;
-      if (response.status === 404 || response.status === 401) {
+      if (response.status === 404 || response.status === 401 || response.status === 403) {
+        rememberCourseAccess(false);
         reset('denied');
         return;
       }
@@ -135,7 +173,9 @@ export function refreshGameAvailability(): Promise<void> {
       expiryTimer = setTimeout(expire, ttl);
       const allowed = (entry: z.infer<typeof FeatureDecision> | undefined) => !!entry?.allowed && (!isNativePlatform() || entry.androidAllowed);
       setDecision(useGameAvailability, allowed(data.features.games_catalog) ? 'allowed' : 'denied');
-      setDecision(useTelephoningAvailability, allowed(data.features.telephoning_course) ? 'allowed' : 'denied');
+      const phone = allowed(data.features.telephoning_course);
+      rememberCourseAccess(phone);
+      setDecision(useTelephoningAvailability, phone ? 'allowed' : 'denied');
     } catch {
       if (!current()) return;
       expire();
@@ -159,6 +199,7 @@ export function invalidateGameAvailability() {
 }
 
 export function invalidateTelephoningAvailability() {
+  rememberCourseAccess(false);
   pending?.controller.abort();
   pending = undefined;
   setDecision(useTelephoningAvailability, 'denied');
@@ -174,7 +215,13 @@ export function connectGameAvailability(): () => void {
   });
   const unsubscribeStorage = subscribeAccountSessionStorage(check);
   document.addEventListener('visibilitychange', check);
-  window.addEventListener('online', check);
+  const reconnect = () => {
+    pending?.controller.abort();
+    pending = undefined;
+    check();
+  };
+  window.addEventListener('online', reconnect);
+  window.addEventListener('dayenglish-network-online', reconnect);
   const interval = setInterval(check, 20_000);
   let disposed = false;
   const listener = isNativePlatform()
@@ -195,9 +242,11 @@ export function connectGameAvailability(): () => void {
     unsubscribe();
     unsubscribeStorage();
     document.removeEventListener('visibilitychange', check);
-    window.removeEventListener('online', check);
+    window.removeEventListener('online', reconnect);
+    window.removeEventListener('dayenglish-network-online', reconnect);
     clearInterval(interval);
     void listener?.then((handle) => handle?.remove());
+    hasCourseGrant = false;
     session = undefined;
     sessionOwner = undefined;
     reset('loading');

@@ -8,6 +8,13 @@ import {
   type UnitIndex,
 } from './schema';
 
+const overrides = new Map<string, Blob>();
+const media = new Map<string, string>();
+export function setGeneralFiles(files: Map<string, Blob>) {
+  overrides.clear();
+  files.forEach((data, path) => overrides.set(path, data));
+}
+
 export const PUBLIC_PACK_BASE = '/packs/dev-english-a2';
 
 /** Public grammar resource explicitly allowed in robots.txt for rendered article pages. */
@@ -15,6 +22,12 @@ export const GRAMMAR_URL = `${PUBLIC_PACK_BASE}/grammar.json`;
 
 /** Resolve a pack-relative MediaRef.src to a fetchable URL. */
 export function packMediaUrl(src: string, base = PUBLIC_PACK_BASE): string {
+  const path = src.replace(/^\//, '');
+  const file = base === PUBLIC_PACK_BASE && overrides.get(path);
+  if (file) {
+    if (!media.has(path)) media.set(path, URL.createObjectURL(file));
+    return media.get(path)!;
+  }
   return `${base}/${src.replace(/^\//, '')}`;
 }
 
@@ -66,6 +79,10 @@ function waitToRetry(milliseconds: number, signal?: AbortSignal): Promise<void> 
 }
 
 async function fetchJson(path: string, signal?: AbortSignal): Promise<unknown> {
+  if (path.startsWith(PUBLIC_PACK_BASE + '/')) {
+    const data = overrides.get(path.slice(PUBLIC_PACK_BASE.length + 1));
+    if (data) return JSON.parse(await data.text());
+  }
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await withDeadline(REQUEST_TIMEOUT_MS, signal, async (requestSignal) => {

@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { liveQuery } from 'dexie';
+import { db } from '@/db/db';
+import { captureDataScope, getDataScopeRevision, subscribeDataScope } from '@/features/account/dataScope';
+import { isDeleted } from '@/features/sync/resolve';
 import type { Section, VocabEntry } from '@/content/schema';
 import { usePackMediaUrl } from '@/content/media-base';
 import { Button, SegmentedToggle } from '@/shared/ui';
@@ -10,14 +14,16 @@ import { exLabels } from '@/features/i18n/ui-strings';
 
 type VocabularySection = Extract<Section, { type: 'vocabulary' }>;
 
-function WordCard({ entry, testMode }: { entry: VocabEntry; testMode: boolean }) {
+const wordId = (word: string) => 'word:' + word.toLowerCase();
+
+function WordCard({ entry, testMode, added }: { entry: VocabEntry; testMode: boolean; added: boolean }) {
   const packMediaUrl = usePackMediaUrl();
   const canSpeak = useSpeechAvailable();
   const lang = useUiLang((s) => s.lang);
   const ru = lang === 'ru';
   const L = exLabels(lang);
   const [revealed, setRevealed] = useState(false);
-  const [added, setAdded] = useState(false);
+  const [saving, setSaving] = useState(false);
   const play = () =>
     entry.audio ? playClip(packMediaUrl(entry.audio.src)) : speakWord(entry.word);
   const show = !testMode || revealed;
@@ -41,11 +47,11 @@ function WordCard({ entry, testMode }: { entry: VocabEntry; testMode: boolean })
         </div>
         <button
           type="button"
-          disabled={added}
+          disabled={added || saving}
           className="min-h-11 max-w-full font-mono text-2xs uppercase tracking-[0.08em] text-teal hover:underline disabled:text-faint disabled:no-underline"
           onClick={() => {
-            void addWordCard(entry.word, entry.ru, entry.example);
-            setAdded(true);
+            setSaving(true);
+            void addWordCard(entry.word, entry.ru, entry.example).finally(() => setSaving(false));
           }}
         >
           {added ? L.inReview : L.addReview}
@@ -77,6 +83,23 @@ function WordCard({ entry, testMode }: { entry: VocabEntry; testMode: boolean })
 
 export function VocabularySectionView({ section }: { section: VocabularySection }) {
   const ru = useUiLang((s) => s.lang) === 'ru';
+  const revision = useSyncExternalStore(subscribeDataScope, getDataScopeRevision);
+  return <VocabularySession key={section.id + ':' + revision} section={section} ru={ru} />;
+}
+
+function VocabularySession({ section, ru }: { section: VocabularySection; ru: boolean }) {
+  const [saved, setSaved] = useState(() => new Set<string>());
+  useEffect(() => {
+    const current = captureDataScope();
+    const ids = section.words.map(entry => wordId(entry.word));
+    const subscription = liveQuery(() => db.srsCards.bulkGet(ids)).subscribe({
+      next: rows => {
+        if (current()) setSaved(new Set(rows.flatMap(row => row && !isDeleted(row) ? [row.id] : [])));
+      },
+      error: () => { if (current()) setSaved(new Set()); },
+    });
+    return () => subscription.unsubscribe();
+  }, [section.words]);
   const [mode, setMode] = useState<'study' | 'test'>('study');
 
   return (
@@ -110,7 +133,7 @@ export function VocabularySectionView({ section }: { section: VocabularySection 
 
       <div className="grid gap-3 sm:grid-cols-2">
         {section.words.map((entry) => (
-          <WordCard key={entry.word} entry={entry} testMode={mode === 'test'} />
+          <WordCard key={entry.word} entry={entry} added={saved.has(wordId(entry.word))} testMode={mode === 'test'} />
         ))}
       </div>
 

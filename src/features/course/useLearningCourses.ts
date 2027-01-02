@@ -1,9 +1,10 @@
+import { useCourseFiles } from '@/content/course-files';
 import { useEffect, useMemo, useState } from 'react';
 import { useContentStore, useTelephoningStore } from '@/content/store';
 import type { LoadedPack } from '@/content/loader';
 import { useLearner } from '@/features/learner/store';
 import { useUiLang } from '@/features/i18n/uiLang';
-import { useTelephoningAllowed, useTelephoningAvailability } from '@/features/games/availability';
+import { usesCourseDownloads, useTelephoningAllowed, useTelephoningAvailability } from '@/features/games/availability';
 import telephoningArt from '@/assets/courses/telephoning.png';
 import publicCatalog from '@/seo/public-catalog.json';
 import { TELEPHONING_PROGRAM_PATH } from './links';
@@ -69,6 +70,9 @@ export function useLearningCourses() {
   const loadMain = main.load;
   const loadSpecialist = specialist.load;
   const allowed = useTelephoningAllowed();
+  const phase = useCourseFiles(s => s.phase);
+  const native = usesCourseDownloads();
+  const installed = !native || phase === 'ready';
   const access = useTelephoningAvailability(s => s.access);
   const progress = useCourseProgress();
   const learner = useLearner();
@@ -82,7 +86,7 @@ export function useLearningCourses() {
   const withdrawn = currentPrivate && !allowed && access === 'denied';
 
   useEffect(() => { void loadMain(); }, [loadMain]);
-  useEffect(() => { if (allowed) void loadSpecialist(); }, [allowed, loadSpecialist]);
+  useEffect(() => { if (allowed && installed && (native || currentPrivate)) void loadSpecialist(); }, [allowed, installed, native, currentPrivate, loadSpecialist]);
   useEffect(() => {
     if (!withdrawn) return;
     useCourseNavigation.getState().activateCourse(mainId);
@@ -106,7 +110,7 @@ export function useLearningCourses() {
   const courses = privateCourse ? [general, privateCourse] : [general];
   const active = privatePending ? null : currentPrivate && privateCourse ? privateCourse : general;
   return {
-    courses, active, general, privatePending, access, allowed, progress, learner, lang, ru: lang === 'ru',
+    courses, active, general, native, installed, privatePending, access, allowed, progress, learner, lang, ru: lang === 'ru',
     withdrawnNotice: withdrawnNotice && !allowed,
     dismissWithdrawal: () => setWithdrawnNotice(false),
   };

@@ -6,6 +6,7 @@ import { useContentStore, useTelephoningStore } from '@/content/store';
 import { useTelephoningAvailability } from '@/features/games/availability';
 import type * as Availability from '@/features/games/availability';
 import type * as PrivateTelephoning from '@/content/private-telephoning';
+import { useCourseFiles } from '@/content/course-files';
 import { loadTelephoningMedia } from '@/content/private-telephoning';
 import { useLearner } from '@/features/learner/store';
 import { courseAttempt, courseDay, coursePack, courseUnit } from '@/test/courseFixture';
@@ -17,12 +18,14 @@ import { useCourseNavigation } from './navigation';
 import { useCourseProgress } from './useCourseProgress';
 import { TELEPHONING_PACK_ID } from './useLearningCourses';
 
+const runtime = vi.hoisted(() => ({ native: false }));
 vi.mock('./useCourseProgress', () => ({ useCourseProgress: vi.fn() }));
 vi.mock('@/features/games/availability', async importOriginal => {
   const original = await importOriginal<typeof Availability>();
   return {
     ...original,
     localTelephoningPreview: false,
+    usesCourseDownloads: () => runtime.native,
     useTelephoningAllowed: () => original.useTelephoningAvailability(s => s.access === 'allowed'),
     refreshGameAvailability: vi.fn(async () => undefined),
   };
@@ -74,6 +77,7 @@ function card(title: string) {
 }
 
 beforeEach(() => {
+  runtime.native = false;
   vi.mocked(loadTelephoningMedia).mockClear();
   useCourseNavigation.getState().reset();
   useLearner.setState({ level: null, placementDone: true, recommendedUnitId: 'intro' });
@@ -85,6 +89,28 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+
+test('Android previews a specialist without requesting the private pack or switching courses', async () => {
+  runtime.native = true;
+  useCourseFiles.setState({ phase: 'empty' });
+  useTelephoningAvailability.setState({ access: 'allowed' });
+  render(<App start="/courses" />);
+  const phone = card('English for Telephoning');
+  expect(phone.getByRole('button', { name: /Download ·/ })).toBeInTheDocument();
+  fireEvent.click(phone.getByRole('link', { name: 'Course programme' }));
+  expect(await screen.findByText('What you will learn')).toBeInTheDocument();
+  expect(useTelephoningStore.getState().load).not.toHaveBeenCalled();
+  expect(useCourseNavigation.getState().activePackId).not.toBe(TELEPHONING_PACK_ID);
+});
+
+test('web opens a specialist directly without an installation step', () => {
+  useTelephoningAvailability.setState({ access: 'allowed' });
+  render(<App start="/courses" />);
+  const phone = card('English for Telephoning');
+  expect(phone.getByRole('link', { name: 'Start course' })).toHaveAttribute('href', '/courses/telephoning?start=1');
+  expect(phone.queryByRole('button', { name: /Download/ })).toBeNull();
+  expect(useTelephoningStore.getState().load).not.toHaveBeenCalled();
 });
 
 test('guests and ordinary accounts see the general course and never request the closed pack', () => {
