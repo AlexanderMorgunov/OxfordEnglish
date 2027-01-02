@@ -1,3 +1,4 @@
+import { isNativePlatform } from '@/shared/lib/platform';
 import { useEffect, useState } from 'react';
 import { loadTelephoningMediaPaths } from '@/content/private-telephoning';
 import { TELEPHONING_BASE } from '@/content/store';
@@ -31,7 +32,7 @@ export function useTelephoningTopicArt(ready: boolean) {
       void loadTelephoningMediaPaths(Object.values(privateArt), controller.signal).then(urls => {
         if (controller.signal.aborted) return;
         setSigned(urls);
-        timer = setTimeout(refresh, 40 * 60_000);
+        if (!isNativePlatform()) timer = setTimeout(refresh, 40 * 60_000);
       }, () => {
         if (!controller.signal.aborted) timer = setTimeout(refresh, 60_000);
       });

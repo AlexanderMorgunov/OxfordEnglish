@@ -1,6 +1,10 @@
+import { useCourseFiles } from '@/content/course-files';
+import { DownloadPreview } from './CourseDownload';
+import './course.css';
+import './learning.css';
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useTelephoningAllowed, useTelephoningAvailability, refreshGameAvailability } from '@/features/games/availability';
+import { usesCourseDownloads, useTelephoningAllowed, useTelephoningAvailability, refreshGameAvailability } from '@/features/games/availability';
 import { useUiLang } from '@/features/i18n/uiLang';
 import { Button } from '@/shared/ui';
 
@@ -11,6 +15,7 @@ export function TelephoningGate({ children, publicSummary }: { children: ReactNo
 }
 
 function CourseAccess({ children, publicSummary }: { children: ReactNode; publicSummary?: ReactNode }) {
+  const installed = useCourseFiles(s => s.phase === 'ready');
   const allowed = useTelephoningAllowed();
   const access = useTelephoningAvailability(state => state.access);
   const ru = useUiLang(state => state.lang === 'ru');
@@ -19,7 +24,7 @@ function CourseAccess({ children, publicSummary }: { children: ReactNode; public
   const suspended = entered && !allowed && (access === 'suspended' || access === 'allowed');
   if (allowed || suspended) return <>
     <div inert={suspended} aria-hidden={suspended || undefined} className={suspended ? 'invisible' : undefined}>
-      {children}
+      {usesCourseDownloads() && !installed ? <DownloadPreview /> : children}
     </div>
     {suspended && <div role="status" className="fixed inset-x-4 top-20 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-md border border-line bg-surface p-3 shadow-lg">
       <span>{ru ? 'Проверяем доступ к курсу…' : 'Checking course access…'}</span>

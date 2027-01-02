@@ -18,6 +18,7 @@ import { useBookFileSync } from '@/features/reader/blobSync';
 import { useSyncStatus } from '@/features/sync/status';
 import type { Device, DeviceStartResponse } from './contract';
 import { AccessFlow } from './AccessFlow';
+import { useEntitlement } from './entitlement';
 import { accessCapabilities } from './access-api';
 import { SaveRecoveryKey } from './SaveRecoveryKey';
 
@@ -52,11 +53,44 @@ function AccountAccessEntry() {
   const [linkDevice, setLinkDevice] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
+    let timer: number | undefined;
+    let delay = 3000;
+    const retry = () => {
+      if (timer === undefined || document.visibilityState === 'hidden') return;
+      window.clearTimeout(timer);
+      timer = undefined;
+      void check();
+    };
+    async function check() {
+      try {
+        const value = await accessCapabilities(abort.signal);
+        if (!abort.signal.aborted) setReady(value.enabled ? 'new' : 'legacy');
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        setReady(error instanceof ApiFailure && error.status === 404 ? 'legacy' : 'error');
+        // Android WebView can report connectivity before API requests succeed.
+        if (error instanceof ApiFailure && error.status === 0) {
+          timer = window.setTimeout(retry, delay);
+          delay = Math.min(30000, delay * 2);
+        }
+      }
+    }
     setReady('loading');
-    void accessCapabilities(abort.signal).then(value => { if (!abort.signal.aborted) setReady(value.enabled ? 'new' : 'legacy'); })
-      .catch(error => { if (!abort.signal.aborted) setReady(error instanceof ApiFailure && error.status === 404 ? 'legacy' : 'error'); });
-    return () => abort.abort();
+    void check();
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
   }, [attempt]);
+  useEffect(() => {
+    if (ready !== 'new' || status !== 'authenticated') return;
+    const plan = useEntitlement.getState();
+    if (!plan.entitlement || plan.quotaStale) void plan.load();
+  }, [ready, status, session]);
   useEffect(() => { setConfirmLogout(false); setLinkDevice(false); }, [session]);
   if (ready === 'legacy') return <AccountSectionBody />;
   if (ready !== 'new') return <div><p role="status" className="text-sm text-muted">{ready === 'loading' ? ru ? 'Проверяем доступ…' : 'Checking access…' : ru ? 'Не удалось связаться с сервером.' : 'Could not reach the server.'}</p>{ready === 'error' && <Button onClick={() => setAttempt(v => v + 1)}>{ru ? 'Повторить' : 'Retry'}</Button>}</div>;

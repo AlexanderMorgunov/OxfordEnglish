@@ -1,5 +1,8 @@
 package ru.dayenglish.app;
 
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.net.Uri;
 import android.webkit.WebView;
@@ -8,6 +11,38 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private BundledAppLoader bundledAppLoader;
+    private ConnectivityManager connectivity;
+    private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
+        private Network validated;
+
+        @Override
+        public void onAvailable(Network network) {
+            notifyWebView("dayenglish-network-online");
+        }
+
+        @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
+            notifyWebView("dayenglish-network-change");
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                validated = null;
+            } else if (!network.equals(validated)) {
+                validated = network;
+                notifyWebView("dayenglish-network-online");
+            }
+        }
+
+        @Override
+        public void onLost(Network network) {
+            validated = null;
+            notifyWebView("dayenglish-network-offline");
+        }
+    };
+
+    private void notifyWebView(String event) {
+        runOnUiThread(() -> {
+            if (connectivity != null && bridge != null && !isDestroyed()) bridge.triggerWindowJSEvent(event);
+        });
+    }
 
     /**
      * Web contents debugging, in debug builds only.
@@ -20,7 +55,10 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(EnglishSpeechPlugin.class);
         registerPlugin(GameRuntimePlugin.class);
+        registerPlugin(CourseNetworkPlugin.class);
         super.onCreate(savedInstanceState);
+        connectivity = getSystemService(ConnectivityManager.class);
+        if (connectivity != null) connectivity.registerDefaultNetworkCallback(networkCallback);
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
@@ -35,6 +73,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (connectivity != null) {
+            connectivity.unregisterNetworkCallback(networkCallback);
+            connectivity = null;
+        }
         if (bundledAppLoader != null) bundledAppLoader.cancel();
         super.onDestroy();
     }

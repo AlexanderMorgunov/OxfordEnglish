@@ -40,7 +40,7 @@ export function AccountActivityNotice() {
   if (!accountId || visibleFor !== accountId || !accountActivityAllowed(accountId)) return null;
   return (
     <aside className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface p-3 text-sm" aria-label={ru ? 'Статистика активности' : 'Activity statistics'}>
-      <p className="min-w-0 flex-1 text-muted" role="status">
+      <p className="min-w-0 grow basis-72 text-muted" role="status">
         {ru
           ? 'Статистика активности аккаунта включена. DayEnglish учитывает активное время и виды действий, без содержимого занятий.'
           : 'Account activity statistics are on. DayEnglish records active time and action types without study content.'}

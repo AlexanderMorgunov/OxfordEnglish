@@ -19,9 +19,9 @@ export function telephoningRoutes(rollout: GameRollout, signAsset = sign) {
     if (!decision.allowed) return c.json({ error: { code: 'feature_unavailable' } }, 403);
     await next();
   });
-  app.get('/v1/telephoning/pack', async (c) => {
+  app.on('GET', ['/v1/telephoning/pack', '/v1/telephoning/updates'], async (c) => {
     try {
-      const url = await signAsset('bundle.json', 120);
+      const url = await signAsset(c.req.path.endsWith('/updates') ? 'updates.json' : 'bundle.json', 120);
       return url ? c.json({ url }) : c.json({ error: { code: 'unavailable' } }, 503);
     } catch {
       return c.json({ error: { code: 'unavailable' } }, 503);

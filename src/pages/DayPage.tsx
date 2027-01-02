@@ -25,6 +25,7 @@ import { useCourseNavigation } from '@/features/course/navigation';
 import { captureDataScope, getDataScopeRevision, subscribeDataScope } from '@/features/account/dataScope';
 import { localTelephoningPreview, useTelephoningAllowed } from '@/features/games/availability';
 import { TelephoningGate } from '@/features/course/TelephoningGate';
+import { isNativePlatform } from '@/shared/lib/platform';
 import { loadTelephoningMedia } from '@/content/private-telephoning';
 
 function nextDayOf(pack: LoadedPack, dayId: string): NextDay | null {
@@ -133,14 +134,14 @@ function PrivateTelephoningDay() {
         refreshAt.current = Date.now() + 40 * 60_000;
         setFailed(false);
         setMedia(urls);
-        timer = setTimeout(refresh, 40 * 60_000);
+        if (!isNativePlatform()) timer = setTimeout(refresh, 40 * 60_000);
       }, () => {
         if (controller.signal.aborted) return;
         if (refreshAt.current !== null) timer = setTimeout(refresh, 60_000);
         else setFailed(true);
       });
     };
-    const remaining = (refreshAt.current ?? 0) - Date.now();
+    const remaining = isNativePlatform() ? 0 : (refreshAt.current ?? 0) - Date.now();
     if (remaining > 0) timer = setTimeout(refresh, remaining);
     else refresh();
     return () => { controller.abort(); clearTimeout(timer); };
